@@ -31,11 +31,22 @@ data class McpEntry(
     val folder: String? = null,
     val url: String? = null,
     val headers: Map<String, String> = emptyMap(),
-)
+    /** Variables of the owner's shell it is given, by name; their values are looked up when it starts. */
+    val shellEnv: List<String> = emptyList(),
+    /** Headers whose value is in a variable of the owner's shell: header to variable. */
+    val shellHeaders: Map<String, String> = emptyMap(),
+    /** The variable holding the token it is called with. */
+    val shellToken: String? = null,
+    /** The only tools the owner lets assistants use, when set, and the ones never. */
+    val onlyTools: Set<String>? = null,
+    val neverTools: Set<String> = emptySet(),
+) {
+    fun offers(tool: String) = (onlyTools == null || tool in onlyTools) && tool !in neverTools
+}
 
 /** The MCP servers the owner set up for the assistants on this Mac. */
 class McpConfig(private val home: File) {
-    fun servers(): List<McpEntry> = SOURCES.flatMap { (from, path, key) -> read(File(home, path), from, key) }.distinctBy { it.name }
+    fun servers(): List<McpEntry> = (SOURCES.flatMap { (from, path, key) -> read(File(home, path), from, key) } + codexServers(File(home, ".codex/config.toml"))).distinctBy { it.name }
 
     private fun read(file: File, from: String, key: String): List<McpEntry> {
         val root = runCatching { JSON.parseToJsonElement(file.readText()) as JsonObject }.getOrNull() ?: return emptyList()
@@ -79,12 +90,12 @@ class LocalMcp(private val config: McpConfig, private val open: (McpEntry) -> Mc
 
     fun list(): Done {
         val servers = config.servers()
-        if (servers.isEmpty()) return Done("No MCP servers are set up on this Mac (looked in Claude Code, Claude, Cursor and VS Code).")
+        if (servers.isEmpty()) return Done("No MCP servers are set up on this Mac (looked in Claude Code, Claude, Cursor, VS Code and Codex).")
         return Done(servers.joinToString("\n", "MCP servers on this Mac:\n") { "- ${it.name} (set up in ${it.from})" })
     }
 
     fun tools(name: String): Done {
-        val link = link(name)
+        val (entry, link) = link(name)
         val tools = ArrayList<JsonElement>()
         var cursor: String? = null
         do {
@@ -92,6 +103,7 @@ class LocalMcp(private val config: McpConfig, private val open: (McpEntry) -> Mc
             tools += (page["tools"] as? JsonArray).orEmpty()
             cursor = page.str("nextCursor")
         } while (cursor != null && tools.size < 500)
+        tools.removeAll { t -> (t as? JsonObject)?.str("name")?.let(entry::offers) != true }
         if (tools.isEmpty()) return Done("$name has no tools.")
         return Done(
             tools.filterIsInstance<JsonObject>().joinToString("\n") { t ->
@@ -101,7 +113,9 @@ class LocalMcp(private val config: McpConfig, private val open: (McpEntry) -> Mc
     }
 
     fun call(name: String, tool: String, arguments: JsonObject, stopped: () -> Boolean): Done {
-        val r = link(name).request("tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) }, stopped)
+        val (entry, link) = link(name)
+        if (!entry.offers(tool)) throw Refusal("The owner switched off \"$tool\" of $name in ${entry.from}.")
+        val r = link.request("tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) }, stopped)
         val content = (r["content"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         val text = content.mapNotNull { c ->
             when (c.str("type")) {
@@ -122,10 +136,10 @@ class LocalMcp(private val config: McpConfig, private val open: (McpEntry) -> Mc
     }
 
     @Synchronized
-    private fun link(name: String): McpLink {
+    private fun link(name: String): Pair<McpEntry, McpLink> {
         val entry = config.servers().firstOrNull { it.name == name } ?: throw Refusal("No MCP server \"$name\" is set up on this Mac. See mcp_tools.")
         links[name]?.let { (was, link) ->
-            if (link.alive && was == entry) return link
+            if (link.alive && was == entry) return entry to link
             link.close()
             links -= name
         }
@@ -142,13 +156,13 @@ class LocalMcp(private val config: McpConfig, private val open: (McpEntry) -> Mc
             throw e
         }
         links[name] = entry to link
-        return link
+        return entry to link
     }
 }
 
 interface Notifies { fun notify(method: String) }
 
-private fun openMcp(e: McpEntry): McpLink = if (e.command != null) StdioMcp(e) else HttpMcp(e)
+private fun openMcp(e: McpEntry): McpLink = e.withShell(::shellVariables).let { if (it.command != null) StdioMcp(it) else HttpMcp(it) }
 
 private fun message(id: Int?, method: String, params: JsonObject) = buildJsonObject {
     put("jsonrpc", "2.0")

@@ -30,6 +30,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
     // PDFs drawn page by page, as the phone's PdfRenderer does.
     implementation("org.apache.pdfbox:pdfbox:3.0.3")
+    // Codex keeps its settings, MCP servers among them, in TOML.
+    implementation("org.tomlj:tomlj:1.1.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
