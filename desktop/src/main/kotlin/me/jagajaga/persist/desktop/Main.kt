@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,10 @@ import me.jagajaga.persist.ui.ThemeChoice
 import me.jagajaga.persist.ui.Type
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
+import me.jagajaga.persist.desktop.hands.GatewayLine
+import me.jagajaga.persist.desktop.hands.MacHands
+import me.jagajaga.persist.desktop.hands.AskContent
+import me.jagajaga.persist.desktop.hands.Answer
 import java.awt.Rectangle
 
 /** The desktop app's long-lived parts, made once before the first window. */
@@ -85,8 +90,27 @@ class DesktopApp(val paths: DesktopPaths = DesktopPaths()) {
         )
     }.also { platform.updater = it }
 
+    /** Chats using this Mac; only where there is a Mac to use. */
+    val hands = if (!paths.isMac) null else MacHands(
+        container.scope,
+        GatewayLine(container),
+        java.io.File(System.getProperty("user.home")),
+        paths.macLog,
+        paths.cache,
+        name = runCatching { java.net.InetAddress.getLocalHost().hostName.removeSuffix(".local") }.getOrDefault("Mac"),
+        os = "macOS ${System.getProperty("os.version")}",
+        version = DesktopPlatform.appVersion(),
+        on = prefs.getBoolean(USE_MAC, true),
+        remember = { prefs.putBoolean(USE_MAC, it) },
+        announce = { q ->
+            val notice = me.jagajaga.persist.notify.NotifyRules.Notice(me.jagajaga.persist.notify.NotifyRules.ATTENTION, q.title, "It wants to ${q.what} on this Mac")
+            platform.notices.show(q.callId.hashCode(), q.chat, notice, false)
+        },
+    ).also { platform.hands = it }
+
     /** Connected for as long as the app runs, hearing every chat, which is what notifications come from. */
     fun start() {
+        hands?.start()
         container.store.wantFeed(true)
         container.onForeground()
         container.scope.launch {
@@ -95,6 +119,9 @@ class DesktopApp(val paths: DesktopPaths = DesktopPaths()) {
         updater.start()
     }
 }
+
+private const val ASK_WIDTH = 580
+private const val USE_MAC = "mac.use"
 
 fun main() {
     val paths = DesktopPaths()
@@ -108,6 +135,7 @@ fun main() {
         System.setProperty("apple.awt.application.name", DesktopPaths.APP)
     }
     app.start()
+    Runtime.getRuntime().addShutdownHook(Thread { app.hands?.close() })
     val c = app.container
 
     application {
@@ -154,7 +182,7 @@ fun main() {
             }
             val theme = Palette.theme
             LaunchedEffect(theme) { if (paths.isMac) MacChrome.windowAppearance(window, theme) }
-            AppMenus(c, onClose = { c.commands.tryEmit(AppCommand.CloseChat) }, onQuit = ::exitApplication, onUpdates = {
+            AppMenus(c, app.hands, onClose = { c.commands.tryEmit(AppCommand.CloseChat) }, onQuit = ::exitApplication, onUpdates = {
                 // Settings shows how the check goes, and has the button.
                 c.commands.tryEmit(AppCommand.Settings)
                 app.updater.check()
@@ -169,6 +197,7 @@ fun main() {
             }
             if (about) AboutWindow { about = false }
         }
+        app.hands?.let { AskWindow(it, app.platform.desk) }
     }
 }
 
@@ -178,7 +207,7 @@ private fun screens(): List<Rectangle> = runCatching {
 
 /** File, Edit, View and Window, with the shortcuts a Mac app has. */
 @Composable
-private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit: () -> Unit, onUpdates: () -> Unit) {
+private fun FrameWindowScope.AppMenus(c: Container, hands: MacHands?, onClose: () -> Unit, onQuit: () -> Unit, onUpdates: () -> Unit) {
     val mac = DesktopPaths().isMac
     fun shortcut(key: Key, shift: Boolean = false, alt: Boolean = false) = KeyShortcut(key, meta = mac, ctrl = !mac, shift = shift, alt = alt)
     MenuBar {
@@ -225,6 +254,10 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
             Item("Next Chat", shortcut = shortcut(Key.RightBracket, shift = true), onClick = { c.commands.tryEmit(AppCommand.NextChat) })
             Item("Previous Chat", shortcut = shortcut(Key.LeftBracket, shift = true), onClick = { c.commands.tryEmit(AppCommand.PreviousChat) })
             Item("Reopen Closed Chat", shortcut = shortcut(Key.T, shift = true), onClick = { c.commands.tryEmit(AppCommand.ReopenChat) })
+            if (hands != null) {
+                Separator()
+                Item("Stop Chats Using This Mac", shortcut = shortcut(Key.Period, shift = true), onClick = hands::stopAll)
+            }
         }
         Menu("Window") {
             Item("Minimize", shortcut = shortcut(Key.M), onClick = { window.isMinimized = true })
@@ -236,6 +269,28 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
         Menu("Help") {
             Item("Check for Updates…", onClick = onUpdates)
         }
+    }
+}
+
+/**
+ * A chat's question about this Mac, in a window of its own: seen over other
+ * apps and with the main window closed, but never taking the keyboard, so
+ * nothing typed elsewhere can answer it.
+ */
+@Composable
+private fun AskWindow(hands: MacHands, desk: me.jagajaga.persist.platform.Desk) {
+    val asking by hands.asking.collectAsState()
+    val q = asking.firstOrNull() ?: return
+    val state = androidx.compose.ui.window.rememberWindowState(size = DpSize(ASK_WIDTH.dp, me.jagajaga.persist.desktop.hands.askHeight(q).dp), position = WindowPosition(Alignment.Center))
+    LaunchedEffect(q.callId) { state.size = DpSize(state.size.width, me.jagajaga.persist.desktop.hands.askHeight(q).dp) }
+    var up by remember { mutableStateOf(false) }
+    Window(onCloseRequest = { hands.answer(q.callId, Answer.No) }, state = state, visible = up, title = "This Mac", alwaysOnTop = true) {
+        LaunchedEffect(Unit) {
+            window.isAutoRequestFocus = false
+            window.minimumSize = Dimension(440, 280)
+            up = true
+        }
+        PersistTheme { AskContent(q, asking.size - 1, desk) { hands.answer(q.callId, it) } }
     }
 }
 

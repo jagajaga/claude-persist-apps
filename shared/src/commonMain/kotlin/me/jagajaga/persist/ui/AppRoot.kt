@@ -577,6 +577,7 @@ private fun SettingsScreen(c: Container, nav: NavHostController) {
         AccountsSection(c)
         GeminiSection(c)
         CodexSection(c)
+        c.platform.ThisMachineSection()
         c.platform.UpdateSection(c)
         OutlinedButton(onClick = {
             c.platform.logOut()
