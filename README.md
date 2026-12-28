@@ -59,7 +59,8 @@ While the Mac app is open, a chat on your server can use the Mac it runs on:
 - **USB and serial devices.** See what is plugged in, and work with it through
   the Mac's own programs, such as `adb`, `esptool` or a serial console the chat
   types into.
-- **MCP servers.** Use the ones set up on the Mac in Claude, Cursor or VS Code.
+- **MCP servers.** Use the ones set up on the Mac in Claude, Codex, Cursor or VS
+  Code.
 
 The Mac asks you first, showing the exact file or command. Allow it once, or
 from then on for that chat. "From then on" ends when you press **Stop**
