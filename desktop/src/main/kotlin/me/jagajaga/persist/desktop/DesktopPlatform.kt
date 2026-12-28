@@ -36,8 +36,14 @@ class DesktopPlatform(
     var updater: Updater? = null
         set(value) {
             field = value
-            desk.notice = { value?.let { UpdateNotice(it, ::openInBrowser) { quit() } } }
+            desk.notice = {
+                hands?.let { me.jagajaga.persist.desktop.hands.MacUseNotice(it) }
+                value?.let { UpdateNotice(it, ::openInBrowser) { quit() } }
+            }
         }
+
+    /** The chats' way to this Mac; null off a Mac. */
+    var hands: me.jagajaga.persist.desktop.hands.MacHands? = null
     var quit: () -> Unit = {}
 
     override fun toast(text: String, long: Boolean) = Toasts.show(text, long)
@@ -152,6 +158,16 @@ class DesktopPlatform(
     @Composable
     override fun UpdateSection(c: Container) {
         updater?.let { UpdateSection(it, appVersion(), openPage = ::openInBrowser, quit = quit) }
+    }
+
+    @Composable
+    override fun ThisMachineSection() {
+        val h = hands ?: return
+        me.jagajaga.persist.desktop.hands.MacUseSection(
+            h,
+            openLog = { if (paths.macLog.exists()) openExternally(paths.macLog, "text/plain") else toast("No chat has used this Mac yet") },
+            openPrivacy = { openInBrowser("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") },
+        )
     }
 
     companion object {

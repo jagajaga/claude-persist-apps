@@ -98,6 +98,10 @@ interface Platform {
     /** The app's version, and how a newer one is installed here. */
     @Composable
     fun UpdateSection(c: Container)
+
+    /** Whether chats may use the machine the app is on; only the Mac app offers that. */
+    @Composable
+    fun ThisMachineSection() = Unit
 }
 
 /** The parts of a desktop window the app draws around: it has no title bar of its own. */

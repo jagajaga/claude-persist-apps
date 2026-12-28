@@ -50,6 +50,26 @@ colours it.
   <img src="docs/screenshots/mac-code-light.png" alt="A source file from the server, with coloured syntax">
 </picture>
 
+### Your Mac, for your chats
+
+While the Mac app is open, a chat on your server can use the Mac it runs on:
+
+- **Files.** Read, search, write and edit any file, and copy files to and from
+  the server.
+- **USB and serial devices.** See what is plugged in, and work with it through
+  the Mac's own programs, such as `adb`, `esptool` or a serial console the chat
+  types into.
+- **MCP servers.** Use the ones set up on the Mac in Claude, Cursor or VS Code.
+
+The Mac asks you first, showing the exact file or command. Allow it once, or
+from then on for that chat. "From then on" ends when you press **Stop**
+(⇧⌘.), or quit the app. Keys, logins and hidden files are asked about every
+time, unless you allowed that chat everything. All of it is written to a log on
+the Mac, and Settings has a switch to turn it off.
+
+It works in Claude, Codex and Gemini chats, and needs Claude Persist 1.0.196 or
+newer on the server.
+
 ### And the rest
 
 - **Chats.** Every chat on your server, open in tabs: messages, thinking, each

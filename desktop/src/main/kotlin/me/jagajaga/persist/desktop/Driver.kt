@@ -32,9 +32,15 @@ import javax.swing.JFrame
  *   chat <id> | view <server path> | login | click <x> <y> | type <text>
  *   do <AppCommand> | menu <x> <y> (right click) | over <x> <y> (the mouse there)
  *   drag <x> <y> <to x> <to y>
+ *   window <title>|main (which one the rest is for) | resize <w> <h> (that one)
  *   key [cmd+|shift+]escape|enter|tab | wait <ms> | snap <name>
  */
-class Driver(private val dir: File, private val c: Container, private val window: () -> JFrame?, private val state: WindowState) {
+class Driver(private val dir: File, private val c: Container, private val main: () -> JFrame?, private val state: WindowState) {
+    /** The title of the window the commands go to; null for the main one. */
+    private var other: String? = null
+
+    private fun window(): JFrame? = other?.let { t -> java.awt.Frame.getFrames().firstOrNull { it.isVisible && it.title == t } as? JFrame } ?: main()
+
     fun start() {
         val commands = File(dir, "commands")
         Thread({
@@ -59,6 +65,11 @@ class Driver(private val dir: File, private val c: Container, private val window
             "size" -> {
                 val (w, h) = arg.split(' ').map { it.toInt() }
                 ui { state.size = DpSize(w.dp, h.dp) }
+            }
+            "window" -> other = arg.takeIf { it != "main" }
+            "resize" -> {
+                val (w, h) = arg.split(' ').map { it.toInt() }
+                ui { window()?.setSize(w, h) }
             }
             "theme" -> ui {
                 Palette.theme = ThemeChoice.of(arg)

@@ -853,7 +853,7 @@ private fun PromptBar(text: String, prompts: List<Pair<Int, String>>, onJump: (I
 private fun WaitingBar(waiting: List<Pair<Int, ThreadItem>>, agent: String = "Claude", onShow: (Int) -> Unit) {
     val (index, first) = waiting.first()
     val label = when (first) {
-        is ThreadItem.Permission -> "Allow ${first.toolName}?"
+        is ThreadItem.Permission -> "Allow ${ToolNames.shown(first.toolName)}?"
         is ThreadItem.Question -> first.questions.firstOrNull()?.question ?: "$agent asked a question"
         else -> ""
     }
@@ -1166,7 +1166,7 @@ private fun ToolCard(item: ThreadItem.Tool) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusDot(working = !item.done, error = item.isError)
             item.agent?.let { AgentChip(it) }
-            Text(item.name, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+            Text(ToolNames.shown(item.name), style = Type.body.copy(fontWeight = FontWeight.SemiBold))
             Text(item.label, style = Type.code.copy(color = Palette.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
         // The model looking at a picture: show the picture. And whatever pictures
@@ -1253,7 +1253,7 @@ private fun PermissionCard(item: ThreadItem.Permission, onAnswer: (Boolean) -> U
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Allow ${item.toolName}?", style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+        Text("Allow ${ToolNames.shown(item.toolName)}?", style = Type.body.copy(fontWeight = FontWeight.SemiBold))
         if (item.detail.isNotBlank()) Text(item.detail, style = Type.code.copy(color = Palette.muted))
         if (item.resolved) {
             Text(if (item.allowed == true) "Allowed" else "Denied", style = Type.small)

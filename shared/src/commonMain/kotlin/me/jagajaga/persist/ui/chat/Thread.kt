@@ -110,7 +110,8 @@ object ThreadModel {
      */
     fun toolLabel(name: String, input: JsonElement?): String {
         val obj = input as? JsonObject ?: return ""
-        val preferred = when (ToolNames.claude(name)) {
+        val mac = ToolNames.mac(name)
+        val preferred = if (mac != null) obj.firstText("command", "path", "tool", "text") else when (ToolNames.claude(name)) {
             "Bash" -> obj.firstText("command", "CommandLine", "toolSummary")
             "Read", "Write", "Edit", "MultiEdit", "NotebookEdit" ->
                 obj.firstText("file_path", "notebook_path", "Path", "AbsolutePath", "TargetFile", "path")

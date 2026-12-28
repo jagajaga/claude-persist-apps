@@ -32,6 +32,8 @@ class DesktopPaths(
 
     val settings: File get() = File(support, "settings.properties")
     val cookies: File get() = File(support, "cookies.json")
+    /** What chats did on this Mac. */
+    val macLog: File get() = File(support, "mac-use.log")
     val data: File get() = File(support, "persist")
 
     companion object {
