@@ -124,7 +124,9 @@ private fun MarkdownBlock(block: Block, resolve: (String) -> String, tone: andro
         is Block.Table -> Column(
             Modifier
                 .horizontalScroll(rememberScrollState())
-                .border(1.dp, Palette.border, RoundedCornerShape(6.dp)),
+                .border(1.dp, Palette.border, RoundedCornerShape(if (me.jagajaga.persist.ui.Form.desktop) 10.dp else 6.dp))
+                // As wide as its rows, which is what the lines between them are drawn to.
+                .then(if (me.jagajaga.persist.ui.Form.desktop) Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max) else Modifier),
         ) {
             TableRow(block.header, header = true, resolve)
             for (row in block.rows) {

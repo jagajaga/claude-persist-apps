@@ -20,6 +20,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.jagajaga.persist.platform.Desk
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import me.jagajaga.persist.ui.LocalPaneInsets
 import me.jagajaga.persist.ui.Palette
 import java.awt.Cursor
 import java.awt.Frame
@@ -30,6 +33,25 @@ import javax.swing.JFrame
 class MacDesk(private val mac: Boolean) : Desk {
     /** The one window, once it is up. */
     var window: JFrame? = null
+
+    private var glass: MacBackdrop? = null
+    override var sidebarGlass by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    private var beside: Dp? = null
+
+    /** Once the window is there: the Mac's glass under it, if this Mac has it to give. */
+    fun backdropUnder(window: androidx.compose.ui.awt.ComposeWindow) {
+        glass = runCatching { MacBackdrop.under(window) }.getOrNull()
+        sidebarGlass = glass != null
+        sidebarBeside(beside)
+    }
+
+    override fun sidebarBeside(width: Dp?) {
+        beside = width
+        val under = glass ?: return
+        // As high as the window is now; from then on it follows by itself.
+        if (width == null) under.remove() else under.place(width.value.toDouble(), (window?.height ?: return).toDouble())
+    }
 
     /** Past the Mac's three buttons. */
     override val buttonsInset: Dp get() = if (mac) 78.dp else 0.dp
@@ -75,11 +97,11 @@ class MacDesk(private val mac: Boolean) : Desk {
 
     @Composable
     override fun BoxScope.Scrollbar(state: LazyListState) =
-        VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(2.dp), style = style())
+        VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).padding(LocalPaneInsets.current).fillMaxHeight().padding(2.dp), style = style())
 
     @Composable
     override fun BoxScope.Scrollbar(state: ScrollState) =
-        VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(2.dp), style = style())
+        VerticalScrollbar(rememberScrollbarAdapter(state), Modifier.align(Alignment.CenterEnd).padding(LocalPaneInsets.current).fillMaxHeight().padding(2.dp), style = style())
 
     /** Drawn at the foot of the sidebar; the app puts its updater's word here. */
     var notice: @Composable () -> Unit = {}

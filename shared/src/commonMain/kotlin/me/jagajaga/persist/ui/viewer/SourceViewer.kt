@@ -82,8 +82,10 @@ fun SourceViewer(c: Container, path: String, line: Int?, onClose: () -> Unit) {
             .onFailure { plain = true }
     }
     val h = result
-    Column(Modifier.fillMaxSize().background(h?.let { hex(it.bg) } ?: Palette.surface)) {
-        Box(Modifier.background(Palette.surface)) { me.jagajaga.persist.ui.ViewerBar(onClose) {
+    // A Mac's window is one sheet: its bar is on the code's own ground.
+    val ground = h?.let { hex(it.bg) } ?: if (me.jagajaga.persist.ui.Form.desktop) Palette.page else Palette.surface
+    Column(Modifier.fillMaxSize().background(ground)) {
+        Box(Modifier.background(if (me.jagajaga.persist.ui.Form.desktop) ground else Palette.surface)) { me.jagajaga.persist.ui.ViewerBar(onClose) {
             Column(Modifier.weight(1f)) {
                 Text(path.substringAfterLast('/'), style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(h?.language, h?.lines?.size?.let { "$it lines" }).joinToString(" · "), style = Type.tiny)

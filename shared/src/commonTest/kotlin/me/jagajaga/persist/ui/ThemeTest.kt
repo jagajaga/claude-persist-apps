@@ -20,8 +20,6 @@ class ThemeTest {
         assertEquals(ThemeChoice.Light, ThemeChoice.of("solarized"))
         // The ids are what Settings has stored on phones: renaming one would reset everyone's choice.
         assertEquals(listOf("light", "vs-dark"), ThemeChoice.entries.map { it.id })
-        assertEquals("Dark (Visual Studio)", ThemeChoice.VsDark.label)
-        Form.desktop = false
         assertEquals("Dark", ThemeChoice.VsDark.label)
     }
 
@@ -41,26 +39,24 @@ class ThemeTest {
         Form.look = Look.OneUi
         assertEquals(listOf(Schemes.OneLight.page, Schemes.OneDark.page), pages())
         Form.desktop = true
-        assertEquals(listOf(Schemes.Light.page, Schemes.VsDark.page), pages())
+        assertEquals(listOf(Schemes.MacLight.page, Schemes.MacDark.page), pages())
         assertTrue("One UI is the phone's alone", !Form.oneUi)
     }
 
     @Test
     fun `every role and text style follows the chosen theme`() {
-        Palette.theme = ThemeChoice.Light
-        assertEquals(Color(0xFFF8F8F8), Palette.page)
-        assertEquals(Schemes.Light.text, Type.body.color)
-        assertEquals("light-plus", Palette.codeTheme)
-        Palette.theme = ThemeChoice.VsDark
-        assertEquals(Color(0xFF1E1E1E), Palette.page)
-        assertEquals(Schemes.VsDark.text, Type.body.color)
-        assertEquals(Schemes.VsDark.muted, Type.small.color)
-        assertEquals("dark-vs", Palette.codeTheme)
-        assertTrue(materialColors(Palette.scheme).background == Schemes.VsDark.page)
+        for ((choice, scheme) in listOf(ThemeChoice.Light to Schemes.MacLight, ThemeChoice.VsDark to Schemes.MacDark)) {
+            Palette.theme = choice
+            assertEquals(scheme.page, Palette.page)
+            assertEquals(scheme.text, Type.body.color)
+            assertEquals(scheme.muted, Type.small.color)
+            assertEquals(if (scheme.dark) "dark-vs" else "light-plus", Palette.codeTheme)
+            assertEquals(scheme.page, materialColors(Palette.scheme).background)
+        }
     }
 
     @Test
-    fun `Light is the look the app always had`() {
+    fun `the light base is the look the app always had`() {
         with(Schemes.Light) {
             assertEquals(
                 listOf(0xFFF8F8F8, 0xFFFFFFFF, 0xFF1F1F1F, 0xFF6B6B6B, 0xFF9A9A9A, 0xFFDADADA, 0xFF1E6FD9, 0xFFE8F0FC,
@@ -92,14 +88,14 @@ class ThemeTest {
     }
 
     private val schemes = mapOf(
-        "desktop light" to Schemes.Light, "desktop dark" to Schemes.VsDark, "expressive light" to Schemes.PhoneLight,
+        "desktop light" to Schemes.MacLight, "desktop dark" to Schemes.MacDark, "base light" to Schemes.Light, "base dark" to Schemes.VsDark, "expressive light" to Schemes.PhoneLight,
         "expressive dark" to Schemes.PhoneDark, "one ui light" to Schemes.OneLight, "one ui dark" to Schemes.OneDark,
     )
 
     /** What only the phone draws. */
     @Test
     fun `text reads on the phone's own surfaces`() {
-        for ((name, s) in schemes.filterKeys { !it.startsWith("desktop") }) {
+        for ((name, s) in schemes.filterKeys { !it.startsWith("desktop") && !it.startsWith("base") }) {
             assertTrue("$name text on raised", contrast(s.text, s.raised) >= 7f)
             assertTrue("$name muted on raised", contrast(s.muted, s.raised) >= 4.5f)
             assertTrue("$name onAccentSoft", contrast(s.onAccentSoft, s.accentSoft) >= 4.5f)

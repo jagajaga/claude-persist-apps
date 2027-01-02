@@ -43,6 +43,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import me.jagajaga.persist.ui.softShadow
+import me.jagajaga.persist.ui.glass
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -82,26 +85,34 @@ fun BoardWithTalk(
     val allOutgoing by store.outgoing.collectAsState()
     val outgoing = allOutgoing.filter { it.sessionId == sessionId }
     val box = TalkBox.of(state, readBy[sessionId], outgoing)
+    val insets = me.jagajaga.persist.ui.LocalPaneInsets.current
+    val foot = insets.calculateBottomPadding()
+    var tray by remember { mutableStateOf(0.dp) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(0.dp)).background(Palette.page)) {
-            board(Modifier.fillMaxSize())
+            // On a desktop the box lies over the board, above the glass message box.
+            val laid = if (Form.desktop && box != null && !open) tray else 0.dp
+            androidx.compose.runtime.CompositionLocalProvider(me.jagajaga.persist.ui.LocalPaneInsets provides androidx.compose.foundation.layout.PaddingValues(top = insets.calculateTopPadding(), bottom = foot + laid)) { board(Modifier.fillMaxSize()) }
+            if (Form.desktop && box != null && !open) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = foot).onSizeChanged { tray = with(density) { it.height.toDp() } }) { TalkTray(box, onOpen = { onOpen(true) }) }
             androidx.compose.animation.AnimatedVisibility(visible = open, enter = fadeIn(), exit = fadeOut()) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Palette.scrim)
+                        .then(if (Form.desktop) Modifier else Modifier.background(Palette.scrim))
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen(false) },
                 )
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = open,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(top = insets.calculateTopPadding()),
                 enter = slideInVertically { it },
                 exit = slideOutVertically { it },
             ) {
                 TalkSheet(store, sessionId, state, readBy[sessionId], outgoing, onClose = { onOpen(false) }, onOpenInChat = onOpenInChat)
             }
         }
+        if (Form.desktop) return@Column
         if (open) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
         else if (box != null) TalkTray(box, onOpen = { onOpen(true) })
     }
@@ -115,9 +126,8 @@ private fun TalkTray(box: TalkBox, onOpen: () -> Unit) {
             .padding(start = if (Form.desktop) Form.edge else 12.dp, end = if (Form.desktop) Form.edge else 12.dp, top = if (Form.desktop) 8.dp else 4.dp)
             .widthIn(max = Form.readingWidth)
             .fillMaxWidth()
-            .clip(Form.tray)
-            .background(if (new) Palette.accentSoft else Palette.surface)
-            .then(if (Form.desktop) Modifier.border(1.dp, if (new) Palette.accentBorder else Palette.border, Form.tray) else Modifier)
+            // On a Mac it lies over the board, so it stands out from the cards there.
+            .then(if (Form.desktop) Modifier.glass(null, 16.dp, if (new) Palette.accentSoft else Color.Unspecified).clip(Form.tray) else Modifier.clip(Form.tray).background(if (new) Palette.accentSoft else Palette.surface))
             .hoverFill()
             .clickable(onClick = onOpen)
             .padding(horizontal = 13.dp, vertical = if (Form.desktop) 10.dp else 8.dp),
@@ -198,13 +208,11 @@ private fun TalkSheet(
         sent = outgoing.size
     }
     var dragged by remember { mutableStateOf(0f) }
+    val shape = if (Form.desktop) RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 72.dp)
-            .fillMaxSize()
-            .clip(RoundedCornerShape(topStart = if (Form.desktop) 18.dp else 28.dp, topEnd = if (Form.desktop) 18.dp else 28.dp))
-            .background(if (Form.desktop) Palette.surface else Palette.page)
+        // On a Mac a card over the board, which runs on under the message box.
+        (if (Form.desktop) Modifier.padding(start = 12.dp, end = 12.dp, top = 40.dp).widthIn(max = Form.readingWidth + 24.dp).fillMaxSize().softShadow(20.dp, 26.dp).background(Palette.menu, shape).border(0.5.dp, Palette.border, shape).clip(shape)
+        else Modifier.fillMaxWidth().padding(top = 72.dp).fillMaxSize().clip(shape).background(Palette.page))
             // A tap that misses a link must not reach the board behind.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {
@@ -216,7 +224,8 @@ private fun TalkSheet(
                 ) { _, by -> dragged += by }
             },
         ) {
-            Box(Modifier.padding(top = 8.dp).size(width = 36.dp, height = 4.dp).background(Palette.handle, RoundedCornerShape(2.dp)).align(Alignment.CenterHorizontally))
+            if (Form.desktop) Spacer(Modifier.height(6.dp))
+            else Box(Modifier.padding(top = 8.dp).size(width = 36.dp, height = 4.dp).background(Palette.handle, RoundedCornerShape(2.dp)).align(Alignment.CenterHorizontally))
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Main agent", style = Type.title.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                 if (newest != null) {
@@ -233,7 +242,7 @@ private fun TalkSheet(
         LazyColumn(
             state = list,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp + me.jagajaga.persist.ui.LocalPaneInsets.current.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(lines, key = { it.key }) { said ->

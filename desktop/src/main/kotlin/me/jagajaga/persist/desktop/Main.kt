@@ -179,6 +179,7 @@ fun main() {
                 window.minimumSize = Dimension(WindowMemory.MIN_WIDTH, WindowMemory.MIN_HEIGHT)
                 if (paths.isMac) MacChrome.unifiedTitleBar(window)
                 app.platform.desk.window = window
+                if (paths.isMac) app.platform.desk.backdropUnder(window)
             }
             val theme = Palette.theme
             LaunchedEffect(theme) { if (paths.isMac) MacChrome.windowAppearance(window, theme) }
@@ -188,8 +189,9 @@ fun main() {
                 app.updater.check()
             })
             PersistTheme {
-                CompositionLocalProvider(LocalContainer provides c) {
-                    Box(Modifier.fillMaxSize().background(Palette.page)) {
+                CompositionLocalProvider(LocalContainer provides c, me.jagajaga.persist.ui.LocalGlass provides SkiaGlass) {
+                    // Nothing behind it all: the sidebar lets the Mac's glass through, and the panes bring their own page.
+                    Box(Modifier.fillMaxSize()) {
                         Root(c, onNothingToClose = { visible = false })
                         with(Toasts) { Host() }
                     }

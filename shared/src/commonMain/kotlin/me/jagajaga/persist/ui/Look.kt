@@ -110,7 +110,7 @@ private fun engineLook(engine: String?): EngineLook = when (engine) {
 @Composable
 fun ShapeMark(shape: Shape, tone: Tone, size: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     Box(
-        if (Form.oneUi) modifier.size(size).background(Brush.linearGradient(listOf(tone.bg, tone.deep)), RoundedCornerShape(36)) else modifier.size(size).background(tone.deep, shape),
+        if (Form.oneUi || Form.desktop) modifier.size(size).background(if (Form.desktop) Brush.verticalGradient(listOf(tone.bg, tone.deep)) else Brush.linearGradient(listOf(tone.bg, tone.deep)), RoundedCornerShape(if (Form.desktop) 28 else 36)) else modifier.size(size).background(tone.deep, shape),
         contentAlignment = Alignment.Center,
     ) { content() }
 
@@ -144,16 +144,16 @@ fun groupShape(first: Boolean, last: Boolean) = RoundedCornerShape(
     bottomEnd = if (last) Form.cardCorner else INNER,
 )
 
-private val INNER get() = if (Form.oneUi) 0.dp else 5.dp
+private val INNER get() = if (Form.oneUi || Form.desktop) 0.dp else 5.dp
 
-/** A row of a group: its corners, its ground, and what parts it from the next, a hair of page or One UI's line from [inset] on. */
+/** A row of a group: its corners, its ground, and what parts it from the next, a hair of page or, in One UI and on a Mac, a line from [inset] on. */
 @Composable
 fun Modifier.groupRow(index: Int, count: Int, inset: Dp = 14.dp, color: Color = Palette.surface): Modifier = groupRow(index == 0, index == count - 1, inset, color)
 
 @Composable
 fun Modifier.groupRow(first: Boolean, last: Boolean, inset: Dp = 14.dp, color: Color = Palette.surface): Modifier {
-    val ground = padding(bottom = if (last || Form.oneUi) 0.dp else 2.dp).clip(groupShape(first, last)).background(color)
-    if (last || !Form.oneUi) return ground
+    val ground = padding(bottom = if (last || Form.oneUi || Form.desktop) 0.dp else 2.dp).clip(groupShape(first, last)).background(color)
+    if (last || !(Form.oneUi || Form.desktop)) return ground
     val line = Palette.hairline
     return ground.drawWithContent {
         drawContent()
@@ -225,11 +225,11 @@ fun Group(rows: List<@Composable () -> Unit>, modifier: Modifier = Modifier, ins
     }
 }
 
-/** A section of a form on a phone: a card of its own. On a desktop, just its contents, [deskGap] apart. */
+/** A section of a form: a card of its own. On a desktop its contents are [deskGap] apart. */
 @Composable
 fun Section(deskGap: Dp = 6.dp, content: @Composable ColumnScope.() -> Unit) {
     val inside = Modifier.fillMaxWidth()
-    Column(if (Form.desktop) inside else inside.background(Palette.surface, Form.card).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(if (Form.desktop) deskGap else 6.dp), content = content)
+    Column(inside.background(Palette.surface, Form.card).padding(horizontal = if (Form.desktop) 16.dp else 14.dp, vertical = if (Form.desktop) 14.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (Form.desktop) deskGap else 6.dp), content = content)
 }
 
 /**

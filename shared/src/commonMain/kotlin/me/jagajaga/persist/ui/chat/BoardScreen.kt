@@ -120,10 +120,10 @@ private enum class GroupLook(val group: BoardGroup, val title: String, val total
 
     /** Asked for each time it is painted: a colour kept here would be of whichever theme was on first. */
     val color: Color get() = when (this) {
-        Done, Earlier -> Palette.ok
+        Done, Earlier -> if (Form.desktop) Palette.okMark else Palette.ok
         Working -> Palette.accent
         Waiting -> Palette.waiting
-        Stuck -> Palette.error
+        Stuck -> if (Form.desktop) Palette.errorMark else Palette.error
     }
 
     companion object {
@@ -312,7 +312,8 @@ private fun BoardList(
     }
 
     val line: @Composable (Line, Modifier, Boolean, Boolean) -> Unit = { item, mod, first, last ->
-        CardRow(first, last, mod, background = if (item is Line.Task && item.placed.task.id == open) Palette.openBg else Palette.surface) {
+        val inset = if (!Form.desktop) 14.dp else if (item is Line.Task) 53.dp else 33.dp
+        CardRow(first, last, mod, background = if (item is Line.Task && item.placed.task.id == open) Palette.openBg else Palette.surface, inset = inset) {
             when (item) {
                 is Line.Heading -> FoldRow(item.look.title, item.count, item.look.color, item.look.group.name in unfolded) { toggle(item.look.group) }
                 is Line.OtherAgents -> FoldRow("Other work", null, null, otherOpen) { otherOpen = !otherOpen }
@@ -353,9 +354,10 @@ private fun BoardList(
         }
     }
 
-    ReadingColumn(modifier.fillMaxWidth(), listState) { side -> LazyColumn(state = listState, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = side, end = side, top = if (Form.desktop) 10.dp else 2.dp, bottom = 10.dp)) {
-        // On a phone only when something is wrong with it: that it is live is what one expects.
-        item(key = "live") { if (Form.desktop || live != Live.On) LiveLine(live, activity, board.updatedAt) else Spacer(Modifier.fillMaxWidth()) }
+    val insets = me.jagajaga.persist.ui.LocalPaneInsets.current
+    ReadingColumn(modifier.fillMaxWidth(), listState) { side -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = side, end = side, top = insets.calculateTopPadding() + if (Form.desktop) 10.dp else 2.dp, bottom = insets.calculateBottomPadding() + 10.dp)) {
+        // Only when something is wrong with it: that it is live is what one expects.
+        item(key = "live") { if (live != Live.On) LiveLine(live, activity, board.updatedAt) else Spacer(Modifier.fillMaxWidth()) }
         item(key = "note") {
             NoteCard(board, since, stale = live == Live.On && BoardWords.stale(board, working, now), all = allChanges, onAll = { allChanges = !allChanges })
         }
@@ -369,46 +371,27 @@ private fun BoardList(
                     onAnswer = { store.answerDecision(sessionId, d, it) },
                     onRetry = store::retry,
                     onDiscard = store::discard,
-                    modifier = Modifier.animateItem().padding(top = 9.dp),
+                    modifier = Modifier.animateItem().padding(top = if (Form.desktop) 12.dp else 9.dp),
                 )
             }
         }
         if (board.tasks.isNotEmpty()) {
-            item(key = "totals") { Totals(groups.mapValues { it.value.size }, ::jump, Modifier.padding(top = 11.dp)) }
+            item(key = "totals") { Totals(groups.mapValues { it.value.size }, ::jump, Modifier.padding(top = if (Form.desktop) 20.dp else 11.dp)) }
             item(key = "working") {
                 SectionTitle("Working now", workingRows.size, BoardGroup.Working.name in unfolded, activity?.takeIf { live == Live.On && it.working }?.let(TalkWords::running)) { toggle(BoardGroup.Working) }
             }
         }
         items(top.size, key = { top[it].key }) { i -> line(top[i], Modifier.animateItem(), i == 0, i == top.lastIndex) }
         items(bottom.size, key = { bottom[it].key }) { i ->
-            line(bottom[i], Modifier.animateItem().padding(top = if (i == 0) 10.dp else 0.dp), i == 0, i == bottom.lastIndex)
+            line(bottom[i], Modifier.animateItem().padding(top = if (i == 0) { if (Form.desktop) 14.dp else 10.dp } else 0.dp), i == 0, i == bottom.lastIndex)
         }
     } }
 }
 
 /** A row of a card whose rows are separate items of the list, so that each can move on its own. */
 @Composable
-private fun CardRow(first: Boolean, last: Boolean, modifier: Modifier, background: Color, content: @Composable () -> Unit) {
-    if (!Form.desktop) {
-        return Column(modifier.fillMaxWidth().groupRow(first, last, inset = 14.dp, color = background)) { content() }
-    }
-    fun corners(radius: androidx.compose.ui.unit.Dp) = RoundedCornerShape(
-        topStart = if (first) radius else 0.dp,
-        topEnd = if (first) radius else 0.dp,
-        bottomStart = if (last) radius else 0.dp,
-        bottomEnd = if (last) radius else 0.dp,
-    )
-    Column(
-        modifier
-            .fillMaxWidth()
-            .background(Palette.border, corners(CARD))
-            .padding(start = 1.dp, end = 1.dp, top = if (first) 1.dp else 0.dp, bottom = if (last) 1.dp else 0.dp)
-            .clip(corners(CARD - 1.dp))
-            .background(background),
-    ) {
-        if (!first) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
-        content()
-    }
+private fun CardRow(first: Boolean, last: Boolean, modifier: Modifier, background: Color, inset: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth().groupRow(first, last, inset = inset, color = background)) { content() }
 }
 
 @Composable
@@ -459,7 +442,6 @@ private fun NoteCard(board: Board, since: BoardSeen?, stale: Boolean, all: Boole
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (Form.desktop) Modifier.border(1.dp, Palette.border, RoundedCornerShape(CARD)) else Modifier)
             .background(if (Form.desktop || Form.oneUi) Palette.surface else Palette.accentSoft, RoundedCornerShape(CARD))
             .padding(horizontal = if (Form.oneUi) 15.dp else 13.dp, vertical = if (Form.desktop) 10.dp else 9.dp),
     ) {
@@ -519,22 +501,21 @@ private fun ChangeLine(change: BoardChange, ink: Color) {
     }
 }
 
-/** Every button on the board: the same weight for each, so that none of them looks like the right answer. */
+/** Every button on the board: the same weight for each, so that none of them looks like the right answer. A [plain] one answers nothing by itself. */
 @Composable
-private fun BoardButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = if (Form.desktop) Form.pill else RoundedCornerShape(50)
+private fun BoardButton(text: String, modifier: Modifier = Modifier, plain: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
     Box(
         modifier
             .clip(shape)
-            .then(if (Form.desktop) Modifier.border(1.dp, Palette.border, shape) else Modifier)
-            .background(if (Form.desktop) Palette.surface else Palette.raised, shape)
+            .background(if (plain) Color.Transparent else Palette.raised, shape)
             .hoverFill()
             .clickable(onClick = onClick)
-            .heightIn(min = if (Form.desktop) 30.dp else 40.dp)
+            .heightIn(min = if (Form.desktop) 28.dp else 40.dp)
             .padding(horizontal = if (Form.desktop) 14.dp else 12.dp, vertical = if (Form.desktop) 4.dp else 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = Type.body.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
+        Text(text, style = Type.body.copy(color = if (Form.desktop && !plain) Palette.text else Palette.accent, fontWeight = if (Form.desktop) FontWeight.Medium else FontWeight.SemiBold), textAlign = TextAlign.Center)
     }
 }
 
@@ -553,9 +534,9 @@ private fun DecisionCard(
     var writing by rememberSaveable(decision.id, decision.askedAt) { mutableStateOf(false) }
     var own by rememberSaveable(decision.id, decision.askedAt, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val focus = remember { FocusRequester() }
-    Column(modifier.fillMaxWidth().background(if (Form.oneUi) Palette.surface else Palette.warnSoft, RoundedCornerShape(CARD)).padding(horizontal = 13.dp, vertical = 10.dp)) {
-        if (Form.desktop) Text("Your call: ${decision.title}", style = Type.body.copy(color = Palette.warnText, fontWeight = FontWeight.SemiBold))
-        else if (Form.oneUi) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val quiet = Form.oneUi || Form.desktop
+    Column(modifier.fillMaxWidth().background(if (quiet) Palette.surface else Palette.warnSoft, RoundedCornerShape(CARD)).padding(horizontal = 14.dp.takeIf { Form.desktop } ?: 13.dp, vertical = if (Form.desktop) 12.dp else 10.dp)) {
+        if (quiet) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             me.jagajaga.persist.ui.ShapeMark(CircleShape, Palette.tones.sand, 34.dp) { Icon(Icons.Rounded.BackHand, contentDescription = "Your call", tint = Palette.tones.sand.on, modifier = Modifier.size(19.dp)) }
             Column(Modifier.weight(1f).heightIn(min = 34.dp), verticalArrangement = Arrangement.Center) {
                 Text(decision.title, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
@@ -565,7 +546,7 @@ private fun DecisionCard(
             Icon(Icons.Rounded.BackHand, contentDescription = "Your call", tint = Palette.warnText, modifier = Modifier.padding(top = 2.dp).size(17.dp))
             Text(decision.title, style = Type.body.copy(color = Palette.warnText, fontWeight = FontWeight.SemiBold))
         }
-        decision.detail?.takeIf { !Form.oneUi }?.let { Text(it, style = Type.body.copy(color = Palette.warnText), modifier = Modifier.padding(top = 2.dp)) }
+        decision.detail?.takeIf { !quiet }?.let { Text(it, style = Type.body.copy(color = Palette.warnText), modifier = Modifier.padding(top = 2.dp)) }
         Spacer(Modifier.height(9.dp))
         when {
             pending?.failed != null -> {
@@ -584,17 +565,17 @@ private fun DecisionCard(
                     Icon(Icons.Filled.Check, contentDescription = null, tint = Palette.ok, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(if (sending) "Sending: $answer" else if (answer == BoardWords.SKIPPED) answer else "Sent: $answer", style = Type.body.copy(color = if (Form.oneUi) Palette.text else Palette.warnText))
+                Text(if (sending) "Sending: $answer" else if (answer == BoardWords.SKIPPED) answer else "Sent: $answer", style = Type.body.copy(color = if (quiet) Palette.text else Palette.warnText))
             }
             writing -> {
                 val send = { if (own.text.isNotBlank()) onAnswer(own.text.trim()) }
-                val ink = if (Form.oneUi) Palette.text else Palette.warnText
+                val ink = if (quiet) Palette.text else Palette.warnText
                 androidx.compose.material3.OutlinedTextField(
                     value = own,
                     onValueChange = { own = it },
                     placeholder = { Text("Your answer", style = Type.body.copy(color = ink.copy(alpha = 0.7f))) },
                     textStyle = Type.body.copy(color = ink),
-                    shape = RoundedCornerShape(if (Form.desktop) 6.dp else 16.dp),
+                    shape = RoundedCornerShape(if (Form.desktop) 10.dp else 16.dp),
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedBorderColor = ink, unfocusedBorderColor = ink.copy(alpha = 0.5f), cursorColor = ink),
                     maxLines = 6,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).enterSends(own, { own = it }, send),
@@ -607,10 +588,12 @@ private fun DecisionCard(
                 } else me.jagajaga.persist.ui.JoinedButtons(listOf("Cancel", "Send"), ready = { it == 0 || own.text.isNotBlank() }) { if (it == 0) writing = false else send() }
             }
             // A wide window has room for them all, each as wide as its words.
-            Form.desktop -> androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (option in decision.options) BoardButton(option) { onAnswer(option) }
-                BoardButton("Own answer…") { writing = true }
-                BoardButton("Skip") { onAnswer(BoardWords.SKIPPED) }
+            Form.desktop -> Row(verticalAlignment = Alignment.Bottom) {
+                androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (option in decision.options) BoardButton(option) { onAnswer(option) }
+                }
+                BoardButton("Own answer…", plain = true) { writing = true }
+                BoardButton("Skip", plain = true) { onAnswer(BoardWords.SKIPPED) }
             }
             else -> {
                 me.jagajaga.persist.ui.JoinedButtons(decision.options) { onAnswer(decision.options[it]) }
@@ -640,10 +623,10 @@ private fun Totals(counts: Map<BoardGroup, Int>, onJump: (BoardGroup) -> Unit, m
     }
     Column(modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
         if (looks.any { (counts[it.group] ?: 0) > 0 }) {
-            Row(if (Form.desktop) Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)) else Modifier.fillMaxWidth().height(6.dp), horizontalArrangement = Arrangement.spacedBy(if (Form.desktop) 2.dp else 3.dp)) {
+            Row(if (Form.desktop) Modifier.fillMaxWidth().height(6.dp) else Modifier.fillMaxWidth().height(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 for (look in looks) {
                     val n = counts[look.group] ?: 0
-                    if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(look.color, RoundedCornerShape(if (Form.desktop) 0.dp else 3.dp)))
+                    if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(look.color, RoundedCornerShape(3.dp)))
                 }
             }
         }
@@ -651,7 +634,7 @@ private fun Totals(counts: Map<BoardGroup, Int>, onJump: (BoardGroup) -> Unit, m
             for (look in looks) {
                 val n = counts[look.group] ?: 0
                 Row(
-                    Modifier.clickable(enabled = n > 0) { onJump(look.group) }.heightIn(min = if (Form.desktop) 36.dp else 30.dp),
+                    Modifier.clickable(enabled = n > 0) { onJump(look.group) }.heightIn(min = if (Form.desktop) 34.dp else 30.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!Form.desktop) {
@@ -661,8 +644,8 @@ private fun Totals(counts: Map<BoardGroup, Int>, onJump: (BoardGroup) -> Unit, m
                         Text(" ${look.total}", style = Type.small, maxLines = 1)
                         return@Row
                     }
-                    Box(Modifier.size(9.dp).background(look.color, RoundedCornerShape(2.dp)))
-                    Spacer(Modifier.width(5.dp))
+                    Dot(look.color, size = 8.dp)
+                    Spacer(Modifier.width(6.dp))
                     Text("$n ${look.total}", style = Type.small, maxLines = 1)
                 }
             }
@@ -673,13 +656,13 @@ private fun Totals(counts: Map<BoardGroup, Int>, onJump: (BoardGroup) -> Unit, m
 @Composable
 private fun SectionTitle(title: String, count: Int, open: Boolean, running: String?, onToggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = if (Form.desktop) 38.dp else 34.dp).padding(start = if (Form.oneUi) 14.dp else 2.dp, end = 2.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = if (Form.desktop) 38.dp else 34.dp).padding(start = if (Form.oneUi || Form.desktop) 14.dp else 2.dp, end = if (Form.desktop) 10.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = (if (Form.oneUi) Type.small else Type.body).copy(color = if (Form.desktop) Palette.text else Palette.muted, fontWeight = FontWeight.SemiBold))
         Spacer(Modifier.width(7.dp))
         Text("$count", style = Type.body.copy(color = Palette.muted))
-        if (Form.desktop || running == null) Spacer(Modifier.weight(1f))
+        if (running == null) Spacer(Modifier.weight(1f))
         else Text(running, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp))
         Chevron(open)
     }
@@ -698,14 +681,14 @@ private fun Chevron(open: Boolean) {
 @Composable
 private fun FoldRow(title: String, count: Int?, color: Color?, open: Boolean, onToggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = 44.dp).padding(start = 13.dp, end = 10.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = if (Form.desktop) 38.dp else 44.dp).padding(start = 13.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (color != null) {
-            Box(Modifier.size(9.dp).background(color, RoundedCornerShape(2.dp)))
-            Spacer(Modifier.width(9.dp))
+            if (Form.desktop) Dot(color) else Box(Modifier.size(9.dp).background(color, RoundedCornerShape(2.dp)))
+            Spacer(Modifier.width(if (Form.desktop) 11.dp else 9.dp))
         }
-        Text(title, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+        Text(title, style = Type.body.copy(fontWeight = if (Form.desktop) FontWeight.Medium else FontWeight.SemiBold))
         count?.let { Text("  $it", style = Type.body.copy(color = Palette.muted)) }
         Spacer(Modifier.weight(1f))
         Chevron(open)
@@ -727,13 +710,7 @@ private fun TaskRow(placed: PlacedTask, view: TaskView, open: Boolean, counted: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Blue is something running, never only a status that says so.
-        if (!Form.desktop) TaskMark(task, busy = !task.done && (view.busy || (placed.group == BoardGroup.Working && !view.idle)))
-        else when {
-            task.done -> Dot(Palette.ok)
-            view.busy || (placed.group == BoardGroup.Working && !view.idle) -> Dot(Palette.accent)
-            task.status == "stuck" -> Dot(Palette.error)
-            else -> Dot(Palette.waiting, hollow = true)
-        }
+        TaskMark(task, busy = !task.done && (view.busy || (placed.group == BoardGroup.Working && !view.idle)))
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -772,15 +749,16 @@ private fun TaskRow(placed: PlacedTask, view: TaskView, open: Boolean, counted: 
 /** A task's own shape and hue, the same every time it is shown, with a dot for how it stands. */
 @Composable
 private fun TaskMark(task: BoardTask, busy: Boolean) = Box {
+    val side = if (Form.desktop) 28.dp else 34.dp
     val pick = Math.floorMod(task.id.hashCode(), 16)
     val tone = Palette.tones.all[pick % 4]
-    me.jagajaga.persist.ui.ShapeMark(me.jagajaga.persist.ui.Scallop.all[pick / 4], tone, 34.dp) {
+    me.jagajaga.persist.ui.ShapeMark(me.jagajaga.persist.ui.Scallop.all[pick / 4], tone, side) {
         // Sized in dp, as it has to stay inside its shape whatever the text size.
-        val size = with(LocalDensity.current) { 15.dp.toSp() }
+        val size = with(LocalDensity.current) { (if (Form.desktop) 13.dp else 15.dp).toSp() }
         Text(task.title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•", style = Type.title.copy(color = tone.on, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold))
     }
     if (busy || task.done || task.status == "stuck") Box(Modifier.align(Alignment.BottomEnd).background(Palette.surface, CircleShape).padding(1.5.dp)) {
-        if (busy) StatusDot(working = true) else Dot(if (task.done) Palette.ok else Palette.error)
+        if (busy) StatusDot(working = true) else Dot(if (Form.desktop) { if (task.done) Palette.okMark else Palette.errorMark } else if (task.done) Palette.ok else Palette.error)
     }
 }
 
@@ -840,7 +818,7 @@ private fun StageBar(task: BoardTask, view: TaskView) {
     ) {
         for (i in task.stages.indices) {
             val color = when {
-                task.done -> Palette.ok
+                task.done -> if (Form.desktop) Palette.okMark else Palette.ok
                 task.stages[i] in view.active -> Palette.stageNow
                 i < task.stage -> Palette.accent
                 i == task.stage -> Palette.waiting
@@ -872,7 +850,7 @@ private fun TaskDetail(
         val widest = task.stages.maxOfOrNull { measurer.measure(it, Type.body.copy(fontWeight = FontWeight.SemiBold), density = density).size.width } ?: 0
         with(density) { widest.toDp() } + 1.dp
     }
-    Column(Modifier.fillMaxWidth().padding(start = if (Form.desktop) 33.dp else 16.dp, end = 13.dp, top = top, bottom = 13.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = if (Form.desktop) 53.dp else 16.dp, end = 13.dp, top = top, bottom = 13.dp)) {
         task.about?.let { Text(it, style = Type.body, modifier = Modifier.padding(bottom = 9.dp)) }
         task.stages.forEachIndexed { i, stage -> StageLine(task, view, i, stage, names) }
         Text("Working on this now", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp, bottom = 5.dp))
@@ -880,8 +858,8 @@ private fun TaskDetail(
         // With a job outside Claude listed above, "nothing" below it would be wrong.
         if (task.outside == null || agents?.isEmpty() != true) AgentList(agents, agentsFailed, "Nothing right now", onStop, onOpenAgent)
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BoardButton("Ask about this", Modifier.weight(1f), onAsk)
-            BoardButton("Show in chat", Modifier.weight(1f), onShowInChat)
+            BoardButton("Ask about this", Modifier.weight(1f), onClick = onAsk)
+            BoardButton("Show in chat", Modifier.weight(1f), onClick = onShowInChat)
         }
     }
 }

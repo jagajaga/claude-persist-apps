@@ -44,8 +44,8 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * The chat tabs behave as Firefox's do: the same width, shrinking to a
- * floor and then scrolling; picked as the button goes down and dragged to
+ * The chat tabs share the bar as the system's do, and behave as Firefox's: the same width,
+ * shrinking to a floor and then scrolling; picked as the button goes down and dragged to
  * move; the middle button closes; closing with the mouse keeps the widths
  * until the pointer leaves; Cmd+Shift+T reopens; Cmd+1..9 picks.
  */
@@ -111,13 +111,16 @@ class TabStripTest {
     }
 
     @Test
-    fun `few tabs are as wide as a tab gets`() {
-        app(3, 1000)
+    fun `few tabs fill the bar between them, up to the plus`() {
+        app(2, 1000)
         val widths = widthsDp()
         assertSame(widths)
-        assertEquals(225f, widths.first(), 0.6f)
+        assertTrue("wide, as there are few: $widths", widths.first() > 250f)
+        val plus = rule.onAllNodesWithTag("new-tab").fetchSemanticsNodes().single().boundsInRoot
+        val gap = with(rule.density) { (plus.left - tabs().last().boundsInRoot.right).toDp().value }
+        assertTrue("the last ends just before the plus: $gap", gap in 4f..14f)
         // Wide enough for every tab's x.
-        assertEquals(3, rule.onAllNodesWithContentDescription("Close tab").fetchSemanticsNodes().size)
+        assertEquals(2, rule.onAllNodesWithContentDescription("Close tab").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -143,7 +146,7 @@ class TabStripTest {
         app(6, 1000)
         val widths = widthsDp()
         assertSame(widths)
-        assertTrue("narrower than the widest, wider than the narrowest: $widths", widths.first() in 77f..224f)
+        assertTrue("narrower than the widest, wider than the narrowest: $widths", widths.first() in 77f..200f)
     }
 
     @Test
@@ -175,7 +178,7 @@ class TabStripTest {
     @Test
     fun `dragging a tab moves it`() {
         val app = app(4, 1000)
-        val step = with(rule.density) { (225.dp + 2.dp).toPx() }
+        val step = with(rule.density) { tabs()[0].size.width + 2.dp.toPx() }
         rule.onAllNodesWithTag("tab")[0].performMouseInput {
             moveTo(center)
             press()

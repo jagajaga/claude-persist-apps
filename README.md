@@ -85,7 +85,9 @@ newer on the server.
 - **Server.** CPU, memory, disk and the busiest processes, with a way to stop a
   runaway one.
 - **Notifications.** When a chat needs you, and when it finishes.
-- **Light and dark.** On the Mac, dark is VS Code's Dark (Visual Studio).
+- **Light and dark.** The Mac app follows Apple's Liquid Glass design: the chat
+  passes under its tabs and message box, and the desktop shows through the sidebar
+  (on macOS before 26, frosted instead).
 - **Two looks on the phone.** Settings → Look: Expressive (Material 3) or One UI.
 - **Updates.** Both apps offer their own new versions from this repository's
   releases.

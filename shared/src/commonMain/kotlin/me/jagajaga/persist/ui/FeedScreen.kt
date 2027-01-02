@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,15 +87,16 @@ fun FeedScreen(store: Store, items: List<FeedItem>, mainOnly: Boolean, onOpen: (
         landed = true
     }
 
-    Column(Modifier.fillMaxSize().background(Palette.page).imePadding()) {
-    Box(Modifier.weight(1f).fillMaxWidth()) {
+    val composer: @Composable () -> Unit = { FeedComposer(store, replyTo, byId[replyTo], running.map { it.id }) { replyTo = null } }
+    val list: @Composable (Modifier) -> Unit = { room -> Box(room) {
+        val under = LocalPaneInsets.current.calculateBottomPadding()
         if (entries.isEmpty()) Text("Nothing yet", style = Type.small, modifier = Modifier.align(Alignment.Center))
         me.jagajaga.persist.ui.chat.ReadingColumn(Modifier.fillMaxSize(), listState) { side ->
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side, vertical = 10.dp),
-            verticalArrangement = me.jagajaga.persist.ui.chat.threadGap(10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = side, end = side, top = 10.dp, bottom = under + 10.dp),
+            verticalArrangement = me.jagajaga.persist.ui.chat.threadGap(),
         ) {
             items(entries.size, key = { entries[it].key }) { index ->
                 val entry = entries[index]
@@ -105,7 +107,6 @@ fun FeedScreen(store: Store, items: List<FeedItem>, mainOnly: Boolean, onOpen: (
                             entry,
                             session,
                             working = session?.working == true,
-                            tag = Engines.tag(session),
                             picked = entry.sessionId == replyTo,
                             onPick = { replyTo = entry.sessionId },
                             onOpen = { onOpen(entry.sessionId) },
@@ -116,7 +117,7 @@ fun FeedScreen(store: Store, items: List<FeedItem>, mainOnly: Boolean, onOpen: (
                         val joined = Joined.of((entries.getOrNull(index - 1) as? FeedEntry.Item)?.item, entry.item, (entries.getOrNull(index + 1) as? FeedEntry.Item)?.item)
                         Box(
                             Modifier
-                                .padding(bottom = if (Form.desktop || joined.after) 0.dp else 10.dp)
+                                .padding(bottom = if (joined.after) 0.dp else 10.dp)
                                 .fillMaxWidth()
                                 .clickable { replyTo = entry.sessionId }
                                 .then(if (picked) Modifier.drawBehind { drawRect(Palette.accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }.padding(start = 9.dp) else Modifier),
@@ -137,8 +138,11 @@ fun FeedScreen(store: Store, items: List<FeedItem>, mainOnly: Boolean, onOpen: (
             }
         }
         }
-    }
-    FeedComposer(store, replyTo, byId[replyTo], running.map { it.id }) { replyTo = null }
+    } }
+    if (Form.desktop) return GlassPane(head = 0.dp, bars = {}, foot = composer) { list(Modifier.fillMaxSize()) }
+    Column(Modifier.fillMaxSize().background(Palette.page).imePadding()) {
+        list(Modifier.weight(1f).fillMaxWidth())
+        composer()
     }
 }
 
@@ -152,7 +156,7 @@ fun FeedComposer(
 ) {
     key(selected) {
         if (selected != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row((if (Form.desktop) Modifier.padding(horizontal = Form.edge).widthIn(max = Form.readingWidth) else Modifier.padding(horizontal = 16.dp)).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(chat?.title ?: "Chat unavailable", style = Type.small.copy(color = Palette.accent),
                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TextButton(onClick = clear) { Text("Clear") }
@@ -173,7 +177,7 @@ fun FeedComposer(
 
 /** Whose messages follow: tap the name to open that chat; tap a message to reply from here. */
 @Composable
-private fun ChatHeader(entry: FeedEntry.Header, session: me.jagajaga.persist.data.SessionInfo?, working: Boolean, tag: String?, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
+private fun ChatHeader(entry: FeedEntry.Header, session: me.jagajaga.persist.data.SessionInfo?, working: Boolean, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
     if (!Form.desktop) {
         Row(
             Modifier.padding(top = 4.dp, bottom = 8.dp).fillMaxWidth().clip(CircleShape).background(if (picked) Palette.accentSoft else Palette.surface).clickable(onClick = onOpen).padding(start = 6.dp),
@@ -193,31 +197,29 @@ private fun ChatHeader(entry: FeedEntry.Header, session: me.jagajaga.persist.dat
         return
     }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(top = 8.dp, bottom = 2.dp),
+        Modifier.fillMaxWidth().clip(Form.card).clickable(onClick = onOpen).padding(top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusDot(working = working)
-        Spacer(Modifier.width(8.dp))
+        EngineMark(Engines.of(session), 22.dp)
+        Spacer(Modifier.width(9.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 entry.title.ifBlank { "Untitled chat" },
-                style = Type.small.copy(color = Palette.accent, fontWeight = if (picked) FontWeight.Bold else FontWeight.SemiBold),
+                style = Type.body.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            tag?.let {
-                Spacer(Modifier.width(6.dp))
-                Badge(it, Palette.accent)
+            if (working) {
+                Spacer(Modifier.width(8.dp))
+                Spinner(size = 14.dp)
             }
         }
-        Spacer(Modifier.width(6.dp))
-        Text(clock(entry.ts), style = Type.tiny)
-        Spacer(Modifier.width(6.dp))
-        Text("Reply", style = Type.tiny.copy(color = if (picked) Palette.accent else Palette.muted, fontWeight = FontWeight.SemiBold), modifier = Modifier.clickable(onClick = onPick).padding(horizontal = 6.dp, vertical = 8.dp))
-        Text("Open ›", style = Type.tiny.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(start = 2.dp, top = 8.dp, bottom = 8.dp))
+        Text(clock(entry.ts), style = Type.small, modifier = Modifier.padding(horizontal = 6.dp))
+        for ((word, act) in listOf((if (picked) "Replying" else "Reply") to onPick, "Open" to onOpen)) {
+            Text(word, style = Type.small.copy(color = Palette.accent, fontWeight = FontWeight.Medium), modifier = Modifier.clip(CircleShape).hoverFill().clickable(onClick = act).padding(horizontal = 9.dp, vertical = 5.dp))
+        }
     }
-    HorizontalDivider(color = Palette.border)
 }
 
 @Composable
@@ -230,19 +232,9 @@ fun MainOnlyButton(active: Boolean, toggle: () -> Unit) {
         return
     }
     Row(
-        Modifier.heightIn(min = 48.dp).clickable(onClick = toggle),
+        Modifier.glass(null, 17.dp, if (active) Palette.button else androidx.compose.ui.graphics.Color.Unspecified).clip(CircleShape).hoverFill().clickable(onClick = toggle).height(34.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.background(if (active) Palette.button else Palette.page, CircleShape)
-                .border(1.dp, if (active) Palette.button else Palette.border, CircleShape)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val ink = if (active) Palette.onButton else Palette.muted
-            Icon(if (active) Icons.Filled.Check else Icons.Filled.Person, null, tint = ink, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Main only", style = Type.small.copy(color = ink, fontWeight = FontWeight.SemiBold))
-        }
+        Text("Main only", style = Type.small.copy(color = if (active) Palette.onButton else Palette.text, fontWeight = FontWeight.Medium))
     }
 }

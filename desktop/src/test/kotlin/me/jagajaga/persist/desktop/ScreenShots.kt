@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import me.jagajaga.persist.platform.LocalContainer
@@ -95,6 +96,7 @@ class ScreenShots {
                 setContent {
                     PersistTheme {
                         CompositionLocalProvider(
+                            me.jagajaga.persist.ui.LocalGlass provides SkiaGlass,
                             LocalContainer provides app.container,
                             LocalLifecycleOwner provides owner,
                             LocalViewModelStoreOwner provides owner,
@@ -149,11 +151,26 @@ class ScreenShots {
         tap(hasText("Garden planner")); wait(hasText("slow connection", substring = true)); settle(); shot("chat")
         tap(hasContentDescription("Tasks", substring = true).or(hasText("Tasks"))); wait(hasText("Main agent’s note")); settle(); shot("tasks")
         tap(hasText("Photo uploads")); wait(hasText("Retry test", substring = true)); settle(); shot("task-open")
+        tap(hasText("Retry test on a slow network")); settle(); shot("agent")
+        tap(hasContentDescription("Back to tasks")); settle()
+        tap(hasText("Last reply")); settle(); shot("talk")
+        tap(hasContentDescription("Chat").or(hasText("Chat"))); settle()
+        onAllNodes(isRoot())[0].performMouseInput { moveTo(androidx.compose.ui.geometry.Offset(width * 0.7f, height * 0.5f)); scroll(-2.5f) }; settle(); shot("chat-up")
+        onAllNodes(hasSetTextAction()).let { it[it.fetchSemanticsNodes().lastIndex] }.performTextInput("And add a test for a lost connection, then tell me how long a slow upload takes now"); settle(); shot("chat-typing")
+        tap(hasText("opus").and(hasText("·").not())); settle(); shot("options")
+        runOnUiThread { c.commands.tryEmit(me.jagajaga.persist.AppCommand.Settings) }; settle()
+        for (chat in listOf("Trip planner", "Faster search")) { tap(hasText(chat)); settle() }
+        shot("chat-codex")
         for (place in listOf("Feed", "Files", "Server")) {
             tap(hasContentDescription(place).or(hasText(place))); settle(); shot(place.lowercase())
+            if (place == "Files") { tap(hasText("Queue.kt")); settle(); shot("code"); tap(hasContentDescription("Back")); settle() }
         }
         // From the menu bar, or ⌘, there.
         runOnUiThread { c.commands.tryEmit(me.jagajaga.persist.AppCommand.Settings) }; settle(); shot("settings")
+        tap(hasText("Garden planner")); settle(); tap(hasText("Tasks")); settle()
+        // Opened above, and still so.
+        if (onAllNodes(hasText("Show in chat")).fetchSemanticsNodes().isEmpty()) tap(hasText("Photo uploads"))
+        tap(hasText("Show in chat")); settle(); shot("moment")
     }
 
     /** One look writes a place's name under its icon, the other only says it. */
@@ -207,18 +224,78 @@ private object MadeUpServer : Dispatcher() {
             val req = Json.parseToJsonElement(text).jsonObject
             val id = req["id"]!!.jsonPrimitive.int
             val chat = req["sessionId"]?.jsonPrimitive?.content ?: ""
-            webSocket.send("""{"kind":"response","id":$id,"ok":true,"result":${answer(req["op"]!!.jsonPrimitive.content, chat)}}""")
+            webSocket.send("""{"kind":"response","id":$id,"ok":true,"result":${answer(req["op"]!!.jsonPrimitive.content, chat, req["theme"]?.jsonPrimitive?.contentOrNull)}}""")
             if (req["op"]!!.jsonPrimitive.content == "attach" && chat == "s0") {
                 webSocket.send("""{"kind":"agents","sessionId":"s0","agents":[{"id":"a1","description":"Retry test on a slow network"},{"id":"a2","description":"Review of the queue"}]}""")
             }
         }
     })
 
-    private fun answer(op: String, chat: String): String = when (op) {
+    private val source = """
+        package garden.upload
+
+        import garden.net.Api
+        import garden.net.NetworkError
+        import kotlinx.coroutines.delay
+        import kotlin.time.Duration.Companion.seconds
+
+        /** Photos waiting to go up, sent one at a time, each exactly once. */
+        class Queue(private val api: Api, private val store: Store) {
+
+            /** One photo. [key] stays the same however often it is tried. */
+            data class Item(val key: String, val path: String, val attempt: Int = 0)
+
+            suspend fun drain() {
+                while (true) {
+                    val item = store.next() ?: return
+                    if (send(item)) store.remove(item) else retry(item)
+                }
+            }
+
+            private suspend fun send(item: Item): Boolean = try {
+                api.upload(item.path, key = item.key)
+                true
+            } catch (e: NetworkError) {
+                false
+            }
+
+            /** The first try may have arrived although its answer was lost, so ask before sending again. */
+            private suspend fun retry(item: Item) {
+                if (api.has(item.key)) {
+                    store.remove(item)
+                    return
+                }
+                delay(minOf(60, 1 shl item.attempt).seconds)
+                store.update(item.copy(attempt = item.attempt + 1))
+            }
+        }
+    """.trimIndent()
+
+    /** As the server colours it, near enough: comments, strings, numbers and Kotlin's words. */
+    private fun coloured(dark: Boolean): String {
+        val part = Regex("""(/\*\*.*)|("[^"]*")|\b(\d+)\b|\b(package|import|class|private|val|data|suspend|fun|while|true|false|return|if|else|try|catch)\b""")
+        val inks = if (dark) listOf("#6A9955", "#CE9178", "#B5CEA8", "#569CD6") else listOf("#008000", "#A31515", "#098658", "#0000FF")
+        fun span(text: String, ink: String?) = "[${kotlinx.serialization.json.JsonPrimitive(text)},${ink?.let { "\"$it\"" }},0]"
+        val lines = source.lines().joinToString(",", "[", "]") { line ->
+            var at = 0
+            val spans = mutableListOf<String>()
+            for (m in part.findAll(line)) {
+                spans += span(line.substring(at, m.range.first), null)
+                spans += span(m.value, inks[m.groupValues.drop(1).indexOfFirst { it.isNotEmpty() }])
+                at = m.range.last + 1
+            }
+            (spans + span(line.substring(at), null)).joinToString(",", "[", "]")
+        }
+        return """{"language":"kotlin","fg":"${if (dark) "#D4D4D4" else "#000000"}","bg":"${if (dark) "#1E1E1E" else "#FFFFFF"}","lines":$lines}"""
+    }
+
+    private fun answer(op: String, chat: String, theme: String?): String = when (op) {
+        "fsHighlight" -> coloured(theme == "dark-vs")
         "hello" -> """{"version":"1.0.203"}"""
         "listSessions" -> sessions
         "chatHeads" -> """[{"sessionId":"s0","line":"Testing","progress":0.7,"ask":"Send the fix to beta first?","askedAt":$now},{"sessionId":"s1","line":"Finding the cause","progress":0.35}]"""
         "attach", "history" -> """{"events":${if (chat == "s1") search else garden},"hasEarlier":false}"""
+        "agentLog" -> """{"events":$garden}"""
         "feed" -> feed
         "watchBoard" -> if (chat == "s0") board else "null"
         "talk" -> """{"replies":[{"seq":30,"at":${now - 4 * MIN},"text":"Fixed. Carrying on with the rest."}],"asked":[],"activity":{"running":true,"agents":4,"byTask":{"uploads":2,"search":2},"work":{"uploads":{"agents":2,"stages":{"Test":2}},"search":{"agents":2,"stages":{"Find cause":2}},"guide":{"main":true,"stages":{}}}}}"""
@@ -239,7 +316,7 @@ private object MadeUpServer : Dispatcher() {
         "workPlaces" -> """{"places":[{"name":"garden-planner","branch":"fix/uploads","path":"/home/dev/garden-planner","current":true}]}"""
         "fsList" -> """{"path":"/home/dev","parent":"/home","entries":[${
             listOf("garden-planner", "photos", "recipes", "weather-api").joinToString(",") { """{"name":"$it","kind":"dir"}""" }
-        },{"name":"notes.md","kind":"file","size":4210},{"name":"plan for the spring garden and the greenhouse.pdf","kind":"file","size":1840200},{"name":"seedlings.jpg","kind":"file","size":3402000}]}"""
+        },{"name":"Queue.kt","kind":"file","size":1180},{"name":"notes.md","kind":"file","size":4210},{"name":"plan for the spring garden and the greenhouse.pdf","kind":"file","size":1840200},{"name":"seedlings.jpg","kind":"file","size":3402000}]}"""
         else -> if (op.startsWith("list")) "[]" else "null"
     }
 

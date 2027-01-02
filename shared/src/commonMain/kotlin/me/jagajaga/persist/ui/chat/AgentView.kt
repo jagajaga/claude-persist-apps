@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,8 +94,9 @@ fun AgentView(store: Store, sessionId: String, agent: BoardAgent, onClose: () ->
     }
     LaunchedEffect(items.size) { if (following && items.isNotEmpty()) list.scrollToItem(items.size) }
 
-    Column(modifier.background(Palette.page)) {
-        Row(Modifier.fillMaxWidth().background(if (me.jagajaga.persist.ui.Form.desktop) Palette.surface else Palette.page).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val insets = me.jagajaga.persist.ui.LocalPaneInsets.current
+    Column(modifier.background(Palette.page).padding(top = insets.calculateTopPadding())) {
+        Row(Modifier.fillMaxWidth().padding(start = if (me.jagajaga.persist.ui.Form.desktop) 12.dp else 0.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to tasks") }
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(agent.description, style = Type.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -118,16 +120,16 @@ fun AgentView(store: Store, sessionId: String, agent: BoardAgent, onClose: () ->
                 )
             }
         }
-        if (me.jagajaga.persist.ui.Form.desktop) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
+        if (me.jagajaga.persist.ui.Form.desktop) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
         when {
             !loaded && failed -> Note("Can't reach the server right now")
             !loaded -> Note("Loading…")
             items.isEmpty() -> Note(if (done) "Nothing of this agent's work is kept." else "Nothing yet. Its first steps appear here.")
             else -> LazyColumn(
                 state = list,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = if (me.jagajaga.persist.ui.Form.desktop) Arrangement.spacedBy(10.dp) else threadGap(),
+                modifier = Modifier.weight(1f).widthIn(max = me.jagajaga.persist.ui.Form.readingWidth + me.jagajaga.persist.ui.Form.edge * 2).fillMaxWidth().align(Alignment.CenterHorizontally),
+                contentPadding = PaddingValues(start = me.jagajaga.persist.ui.Form.edge, end = me.jagajaga.persist.ui.Form.edge, top = 10.dp, bottom = insets.calculateBottomPadding() + 10.dp),
+                verticalArrangement = threadGap(),
             ) {
                 if (earlier) item(key = "earlier") { Text("Only its latest steps are kept.", style = Type.small) }
                 threadItems(items) { item, joined -> ThreadItemView(item, joined, onPermission = { _, _ -> }, onAnswers = { _, _ -> }) }

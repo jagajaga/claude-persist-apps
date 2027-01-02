@@ -157,7 +157,6 @@ private fun Card(content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, Palette.border, Form.card)
             .background(Palette.surface, Form.card)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
