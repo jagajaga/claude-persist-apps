@@ -136,6 +136,27 @@ data class Scheme(
     val stop: Color = Color(0xFFD9363B),
 )
 
+/** What glass is made of: its own colour over what it bends, and how the light catches it. */
+@Immutable
+data class GlassInk(
+    val body: Color,
+    /** How much of its own colour it has; the edge has less. */
+    val bodyAlpha: Float,
+    /** How much livelier colours are behind it: 1 is as they are. */
+    val saturation: Float,
+    /** The bright line along its edge, and the soft light inside the far one. */
+    val rim: Float,
+    val glow: Float,
+    /** The thin dark line that sets it off. */
+    val line: Float,
+    val shadow: Color,
+) {
+    companion object {
+        val Light = GlassInk(Color(0xFFFFFFFF), 0.54f, 1.45f, 0.98f, 0.35f, 0.13f, Color(0x2B000000))
+        val Dark = GlassInk(Color(0xFF333337), 0.50f, 1.45f, 0.62f, 0.10f, 0.25f, Color(0x6B000000))
+    }
+}
+
 /** Pictures and video are shown on black whatever the theme, as every phone gallery does. */
 object Media {
     val bg = Color(0xFF000000)
@@ -479,6 +500,7 @@ object Palette {
     val scheme: Scheme get() = theme.scheme
 
     val dark get() = scheme.dark
+    val glass get() = if (dark) GlassInk.Dark else GlassInk.Light
     val page get() = scheme.page
     val surface get() = scheme.surface
     val text get() = scheme.text

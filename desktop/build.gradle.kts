@@ -33,6 +33,9 @@ dependencies {
     // Codex keeps its settings, MCP servers among them, in TOML.
     implementation("org.tomlj:tomlj:1.1.1")
 
+    // The window's own glass is a Mac view, reached through the Objective-C runtime.
+    implementation("net.java.dev.jna:jna:5.15.0")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
@@ -47,7 +50,8 @@ val macVersion: String = System.getenv("MAC_VERSION")?.takeIf { it.isNotBlank() 
 compose.desktop {
     application {
         mainClass = "me.jagajaga.persist.desktop.MainKt"
-        jvmArgs += listOf("-Xmx1g", "-Dapple.awt.application.name=Claude Persist")
+        // The second lets the window be see-through behind the sidebar (MacBackdrop).
+        jvmArgs += listOf("-Xmx1g", "--add-opens=java.desktop/java.awt=ALL-UNNAMED", "-Dapple.awt.application.name=Claude Persist")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Claude Persist"
