@@ -132,6 +132,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.jagajaga.persist.data.BoardWords
 import me.jagajaga.persist.data.Mcp
 import me.jagajaga.persist.data.OutgoingFile
 import me.jagajaga.persist.data.OutgoingImage
@@ -223,7 +224,18 @@ internal fun SessionComposer(
         var optionsOpen by remember { mutableStateOf(false) }
         var mcpOpen by remember(sessionId) { mutableStateOf(false) }
         var compactAsk by remember { mutableStateOf(false) }
-        if (Form.oneUi && !tasks && session?.working == true) NowBar(store, session, ThreadModel.turnStart(events).takeIf { session.running }, allAgents[sessionId].orEmpty())
+        if (!Form.desktop && !tasks && session?.working == true) {
+            val board by store.boards.board(sessionId).collectAsState()
+            val agents = allAgents[sessionId].orEmpty()
+            val tool = remember(events) { ThreadModel.toolNow(events) }
+            val asks = remember(events) { ThreadModel.asksYou(events) }
+            val step = if (asks) "Waiting for your answer" else BoardWords.step(board) ?: when {
+                session.running -> tool?.let(BoardWords::doing) ?: "Thinking"
+                agents.size == 1 -> "1 agent working"
+                else -> "${agents.size} agents working"
+            }
+            NowBar(store, session, step, ThreadModel.turnStart(events).takeIf { session.running }, agents)
+        }
         // One composer, following the chat in view; each chat keeps its own draft.
         key(sessionId) { Composer(
             session,
@@ -408,11 +420,6 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
             if (Form.desktop) {
                 if (session?.running == true) item(key = "working") {
                     WorkingRow(ThreadModel.turnStart(events), onStop = { scope.launch { runCatching { store.interrupt(sessionId) } } })
-                }
-            } else if (session?.working == true && !Form.oneUi) item(key = "working") {
-                val agents by store.agents.collectAsState()
-                PhoneWorkingRow(session, ThreadModel.turnStart(events).takeIf { session.running }, agents[sessionId].orEmpty()) { taskId ->
-                    scope.launch { runCatching { store.stopAgent(sessionId, taskId) } }
                 }
             }
         }
@@ -1395,7 +1402,7 @@ private fun PermissionCard(item: ThreadItem.Permission, onAnswer: (Boolean) -> U
 
 @Composable
 private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, String>) -> Unit) {
-    // Per question: the options picked (several, for multi-select) and any "Other…" text.
+    // Per question: the options picked (several, for multi-select) and any answer of your own.
     val picked = remember(item.key) { mutableStateMapOf<String, Set<String>>() }
     val other = remember(item.key) { mutableStateMapOf<String, TextFieldValue>() }
     val otherOpen = remember(item.key) { mutableStateMapOf<String, Boolean>() }
@@ -1455,14 +1462,22 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
                             .enterSends(other[q.question] ?: TextFieldValue(), { other[q.question] = it }, ::submit),
                     )
                 } else {
-                    Text(
-                        "Other…",
-                        style = Type.body.copy(color = Palette.accent),
-                        modifier = Modifier.clickable {
-                            otherOpen[q.question] = true
-                            if (!q.multiSelect) picked[q.question] = emptySet()
-                        }.padding(vertical = 4.dp),
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Text(
+                            "Own answer…",
+                            style = Type.body.copy(color = Palette.accent),
+                            modifier = Modifier.clickable {
+                                otherOpen[q.question] = true
+                                if (!q.multiSelect) picked[q.question] = emptySet()
+                            }.padding(vertical = 4.dp),
+                        )
+                        // Once, for everything asked together.
+                        if (q == item.questions.last()) Text(
+                            "Skip",
+                            style = Type.body.copy(color = Palette.accent),
+                            modifier = Modifier.clickable { onAnswer(item.questions.associate { it.question to "${BoardWords.SKIPPED}. ${BoardWords.SKIPPED_MEANS}" }) }.padding(vertical = 4.dp),
+                        )
+                    }
                 }
             } else if (answered != null && q.options.none { answered.split(", ").contains(it.first) }) {
                 Text("Answered: $answered", style = Type.small)
@@ -1493,44 +1508,38 @@ private fun WorkingRow(startedAt: Long?, onStop: () -> Unit) {
     }
 }
 
-/** One UI's bar above the message box while a chat works, after Samsung's Now Bar: what it is on, for how long, and Stop. */
+/**
+ * Above the message box while a chat works: what it is on, for how long, and
+ * the agents at it. In One UI a dark bar after Samsung's Now Bar, with Stop in
+ * it; otherwise Stop is at the top of the chat, and a wave flows here instead.
+ */
 @Composable
-private fun NowBar(store: Store, session: SessionInfo, startedAt: Long?, agents: List<me.jagajaga.persist.data.ActiveAgent>) {
+private fun NowBar(store: Store, session: SessionInfo, step: String, startedAt: Long?, agents: List<me.jagajaga.persist.data.ActiveAgent>) {
     val scope = rememberCoroutineScope()
-    val heads by store.heads.collectAsState()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
+    val dark = Form.oneUi
+    val ink = if (dark) Palette.onBar else Palette.text
     Row(
-        Modifier.padding(start = PHONE_EDGE, end = PHONE_EDGE, top = 4.dp, bottom = 2.dp).fillMaxWidth().background(Palette.bar, CircleShape).padding(start = 7.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.padding(start = PHONE_EDGE, end = PHONE_EDGE, top = 4.dp, bottom = 2.dp).fillMaxWidth()
+            .background(if (dark) Palette.bar else Palette.surface, CircleShape).padding(start = 7.dp, end = if (dark) 6.dp else 14.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        me.jagajaga.persist.ui.EngineMark(Engines.of(session), 32.dp)
+        if (dark) me.jagajaga.persist.ui.EngineMark(Engines.of(session), 32.dp) else me.jagajaga.persist.ui.ChatMark(session, 32.dp)
         Column(Modifier.weight(1f)) {
-            val about = heads[session.id]?.line ?: if (agents.isEmpty()) null else if (agents.size == 1) "1 agent working" else "${agents.size} agents working"
-            Text("Working", style = Type.small.copy(color = Palette.onBar, fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
-            about?.let { Text(it, style = Type.tiny.copy(color = Palette.onBar.copy(alpha = 0.75f), lineHeight = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Working", style = Type.small.copy(color = ink, fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
+                if (!dark) me.jagajaga.persist.ui.WaveLine(null, Modifier.weight(1f), moving = true)
+            }
+            Text(step, style = Type.tiny.copy(color = if (dark) ink.copy(alpha = 0.75f) else Palette.muted, lineHeight = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (agents.isNotEmpty()) AgentsChip(agents, Palette.onBar) { taskId -> scope.launch { runCatching { store.stopAgent(session.id, taskId) } } }
-        startedAt?.let { Text(elapsed(now - it), style = Type.small.copy(color = Palette.onBar, fontWeight = FontWeight.SemiBold), maxLines = 1) }
-        if (session.running) Box(
+        if (agents.isNotEmpty()) AgentsChip(agents, ink.takeIf { dark }) { taskId -> scope.launch { runCatching { store.stopAgent(session.id, taskId) } } }
+        startedAt?.let { Text(elapsed(now - it), style = Type.small.copy(color = if (dark) ink else Palette.muted, fontWeight = if (dark) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1) }
+        if (dark && session.running) Box(
             Modifier.size(34.dp).clip(CircleShape).background(Palette.stop).clickable { scope.launch { runCatching { store.interrupt(session.id) } } },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Palette.onBar, modifier = Modifier.size(20.dp)) }
-    }
-}
-
-/** "Working", for how long, and the agents at it; Stop is at the top of the chat. */
-@Composable
-private fun PhoneWorkingRow(session: SessionInfo, startedAt: Long?, agents: List<me.jagajaga.persist.data.ActiveAgent>, onStopAgent: (String) -> Unit) {
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        me.jagajaga.persist.ui.ChatMark(session, 26.dp)
-        Text("Working", style = Type.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
-        me.jagajaga.persist.ui.WaveLine(null, Modifier.weight(1f))
-        if (agents.isNotEmpty()) AgentsChip(agents, onStop = onStopAgent)
-        startedAt?.let { Text(elapsed(now - it), style = Type.small) }
     }
 }
 

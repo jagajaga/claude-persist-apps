@@ -15,6 +15,8 @@ data class Board(
     val changes: List<BoardChange> = emptyList(),
     /** The number of the newest change there has ever been. */
     val lastChange: Int = 0,
+    /** The task the main agent itself is on, when it said. */
+    val now: String? = null,
 )
 
 @Serializable
@@ -317,7 +319,21 @@ object BoardWords {
         lasted(now - work.startedAt),
     ).joinToString(" · ")
 
-    fun answer(decision: BoardDecision, option: String): String = "${decision.title}\n$option"
+    /** What a question is marked with when you would rather not answer it. */
+    const val SKIPPED = "Skipped"
+
+    /** Said with it: silence must not pass for a yes. */
+    const val SKIPPED_MEANS = "I'm not answering this one. Go on without it, and don't take it as approval."
+
+    fun answer(decision: BoardDecision, option: String): String =
+        "${decision.title}\n$option" + if (option == SKIPPED) ". $SKIPPED_MEANS" else ""
+
+    /** What the chat is on, from its board: the main agent's own task, else the first one worked on. */
+    fun step(board: Board?): String? {
+        val open = board?.tasks.orEmpty().filter { !it.done }
+        val task = open.firstOrNull { it.id == board?.now } ?: open.firstOrNull { it.status == "working" }
+        return task?.let { t -> t.line?.takeIf { it.isNotBlank() } ?: t.title.takeIf { it.isNotBlank() } }
+    }
 
     const val FILL_IN = "Please put your current work on the task board: each task with its status, its stage and a short line, plus a note with the overall picture."
 }
