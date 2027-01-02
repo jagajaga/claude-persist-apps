@@ -84,11 +84,14 @@ class Store(
     private val attached = ConcurrentHashMap.newKeySet<String>()
 
     /**
-     * Chats on screen right now, kept attached across reconnects, and by how
+     * Chats on screen or ready beside it, kept attached across reconnects, and by how
      * many screens: one opened again over itself (a tapped notification) is on
      * two until the old one goes, which used to detach the new one.
      */
     private val open = OpenChats()
+
+    /** Of those, the ones you are looking at. */
+    private val inView = OpenChats()
 
     @Volatile
     private var feedWanted = false
@@ -293,18 +296,27 @@ class Store(
         return log.hasEarlier
     }
 
-    /** A chat came on screen: attach, and stay attached across reconnects. */
+    /** A chat is on screen, or a swipe away from it: attach, and stay attached across reconnects. */
     fun openChat(sessionId: String) {
         open.opened(sessionId)
-        markViewed(sessionId)
         scope.launch { runCatching { attach(sessionId) } }
     }
 
     fun closeChat(sessionId: String) {
-        markViewed(sessionId)
         if (!open.closed(sessionId)) return
         attached.remove(sessionId)
         scope.launch { runCatching { gw.request("detach", mapOf("sessionId" to JsonPrimitive(sessionId))) } }
+    }
+
+    /** You are looking at this chat, which the ones a swipe away are not: it is read, and needs no notification. */
+    fun lookAt(sessionId: String) {
+        inView.opened(sessionId)
+        markViewed(sessionId)
+    }
+
+    fun lookAway(sessionId: String) {
+        markViewed(sessionId)
+        inView.closed(sessionId)
     }
 
     private suspend fun attach(sessionId: String) {
@@ -1002,7 +1014,7 @@ class Store(
     val incoming: kotlinx.coroutines.flow.SharedFlow<Pair<String, JsonObject>> = _incoming
 
     /** Chats on screen right now, so a notification isn't raised for what you are looking at. */
-    fun isOpen(sessionId: String): Boolean = sessionId in open
+    fun isOpen(sessionId: String): Boolean = sessionId in inView
 
     suspend fun workPlaces(sessionId: String): List<WorkPlace> =
         json.decodeFromJsonElement(WorkPlaces.serializer(), gw.request("workPlaces", mapOf("sessionId" to JsonPrimitive(sessionId)))!!).places
