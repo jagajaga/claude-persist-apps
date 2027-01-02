@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -27,7 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import me.jagajaga.persist.net.ConnectionState
@@ -92,9 +95,7 @@ fun ConnectionBanner(
         is ConnectionState.NeedsLogin -> Triple("Login expired$queuedText", Palette.errorSoft, "Log in" to onLogin)
     }
     Row(
-        Modifier
-            .fillMaxWidth()
-            .background(color)
+        (if (Form.desktop) Modifier.fillMaxWidth().background(color) else Modifier.padding(start = PHONE_EDGE, end = PHONE_EDGE, bottom = 8.dp).fillMaxWidth().background(color, Form.card))
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -120,19 +121,30 @@ fun Badge(text: String, color: Color) {
     )
 }
 
-/** One of a few choices as a pill: filled when on. */
+/** One of a few choices: filled when on. */
 @Composable
 fun Toggle(text: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        text,
-        style = Type.small.copy(color = if (on) Palette.onButton else Palette.muted, fontWeight = FontWeight.Medium),
-        modifier = Modifier
-            .background(if (on) Palette.button else Palette.surface, RoundedCornerShape(50))
-            .border(1.dp, if (on) Palette.button else Palette.border, RoundedCornerShape(50))
+    val shape = if (Form.desktop) RoundedCornerShape(50) else RoundedCornerShape(if (on && !Form.oneUi) 12.dp else 18.dp)
+    val off = if (Form.desktop) Palette.surface else if (Form.oneUi) Color.Transparent else Palette.raised
+    val fill = if (Form.oneUi) Palette.text else Palette.button
+    Box(
+        Modifier
+            .then(if (Form.desktop) Modifier else Modifier.height(36.dp))
+            .clip(shape)
+            .background(if (on) fill else off)
+            .then(if (Form.desktop) Modifier.border(1.dp, if (on) Palette.button else Palette.border, shape) else Modifier)
             .clickable(onClick = onClick)
             .semantics { selected = on }
-            .padding(horizontal = 12.dp, vertical = 5.dp),
-    )
+            .padding(horizontal = if (Form.desktop) 12.dp else 14.dp, vertical = if (Form.desktop) 5.dp else 0.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = (if (Form.desktop) Type.small else Type.body.copy(fontSize = 14.sp))
+                .copy(color = if (!on) Palette.muted else if (Form.oneUi) Palette.page else Palette.onButton, fontWeight = if (Form.desktop) FontWeight.Medium else FontWeight.SemiBold),
+            maxLines = 1,
+        )
+    }
 }
 
 /** Green when idle and done, pulsing blue while working, red on error. */
@@ -206,6 +218,8 @@ fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
         minutes < 1 -> "now"
         minutes < 60 -> "${minutes}m"
         minutes < 24 * 60 -> "${minutes / 60}h"
+        // Short enough to leave a phone's row to the chat's name.
+        !Form.desktop && minutes < 7 * 24 * 60 -> "${minutes / (24 * 60)}d"
         minutes < 48 * 60 -> "yesterday"
         else -> dayFormat.format(Date(ms))
     }

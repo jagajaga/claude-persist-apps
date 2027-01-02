@@ -1,5 +1,10 @@
 package me.jagajaga.persist.ui
 
+import me.jagajaga.persist.ui.chat.Joined
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
@@ -89,14 +94,16 @@ fun FeedScreen(store: Store, items: List<FeedItem>, mainOnly: Boolean, onOpen: (
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = me.jagajaga.persist.ui.chat.threadGap(10.dp),
         ) {
-            items(entries, key = { it.key }) { entry ->
+            items(entries.size, key = { entries[it].key }) { index ->
+                val entry = entries[index]
                 when (entry) {
                     is FeedEntry.Header -> {
                         val session = byId[entry.sessionId]
                         ChatHeader(
                             entry,
+                            session,
                             working = session?.working == true,
                             tag = Engines.tag(session),
                             picked = entry.sessionId == replyTo,
@@ -106,14 +113,17 @@ fun FeedScreen(store: Store, items: List<FeedItem>, mainOnly: Boolean, onOpen: (
                     }
                     is FeedEntry.Item -> {
                         val picked = entry.sessionId == replyTo
+                        val joined = Joined.of((entries.getOrNull(index - 1) as? FeedEntry.Item)?.item, entry.item, (entries.getOrNull(index + 1) as? FeedEntry.Item)?.item)
                         Box(
                             Modifier
+                                .padding(bottom = if (Form.desktop || joined.after) 0.dp else 10.dp)
                                 .fillMaxWidth()
                                 .clickable { replyTo = entry.sessionId }
                                 .then(if (picked) Modifier.drawBehind { drawRect(Palette.accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }.padding(start = 9.dp) else Modifier),
                         ) {
                             ThreadItemView(
                                 entry.item,
+                                joined,
                                 onPermission = { requestId, allow ->
                                     scope.launch { runCatching { store.answerPermission(entry.sessionId, requestId, allow) } }
                                 },
@@ -163,7 +173,25 @@ fun FeedComposer(
 
 /** Whose messages follow: tap the name to open that chat; tap a message to reply from here. */
 @Composable
-private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, tag: String?, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
+private fun ChatHeader(entry: FeedEntry.Header, session: me.jagajaga.persist.data.SessionInfo?, working: Boolean, tag: String?, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
+    if (!Form.desktop) {
+        Row(
+            Modifier.padding(top = 4.dp, bottom = 8.dp).fillMaxWidth().clip(CircleShape).background(if (picked) Palette.accentSoft else Palette.surface).clickable(onClick = onOpen).padding(start = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ChatMark(session, 28.dp)
+            val ink = if (picked) Palette.onAccentSoft else Palette.text
+            Text(entry.title.ifBlank { "Untitled chat" }, style = Type.body.copy(color = ink, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(clock(entry.ts), style = Type.small.copy(color = if (picked) ink else Palette.muted))
+            Text(
+                if (picked) "Replying" else "Reply",
+                style = Type.small.copy(color = if (picked) ink else Palette.accent, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onPick).padding(start = 6.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
+            )
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(top = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -194,6 +222,13 @@ private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, tag: String?, 
 
 @Composable
 fun MainOnlyButton(active: Boolean, toggle: () -> Unit) {
+    if (!Form.desktop) {
+        Box(
+            Modifier.height(40.dp).clip(RoundedCornerShape(if (active && !Form.oneUi) 13.dp else 20.dp)).background(if (active) Palette.button else Palette.raised).clickable(onClick = toggle).padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text("Main only", style = Type.small.copy(color = if (active) Palette.onButton else Palette.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)) }
+        return
+    }
     Row(
         Modifier.heightIn(min = 48.dp).clickable(onClick = toggle),
         verticalAlignment = Alignment.CenterVertically,

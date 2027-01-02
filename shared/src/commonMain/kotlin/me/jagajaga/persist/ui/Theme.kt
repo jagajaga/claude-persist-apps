@@ -18,14 +18,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** The looks the app can wear, as Settings offers them. */
-enum class ThemeChoice(val id: String, val label: String, val scheme: Scheme) {
-    Light("light", "Light", Schemes.Light),
-    VsDark("vs-dark", "Dark (Visual Studio)", Schemes.VsDark);
+enum class ThemeChoice(val id: String, private val deskLabel: String, private val phoneLabel: String, val desk: Scheme, val phone: Scheme, val oneUi: Scheme) {
+    Light("light", "Light", "Light", Schemes.Light, Schemes.PhoneLight, Schemes.OneLight),
+    VsDark("vs-dark", "Dark (Visual Studio)", "Dark", Schemes.VsDark, Schemes.PhoneDark, Schemes.OneDark);
+
+    /** A desktop window and each look of the phone have their own light and dark. */
+    val scheme: Scheme get() = if (Form.desktop) desk else if (Form.oneUi) oneUi else phone
+    val label: String get() = if (Form.desktop) deskLabel else phoneLabel
 
     companion object {
         /** A stored id back to its theme; nothing stored, or an id from a later version, is Light. */
         fun of(id: String?): ThemeChoice = entries.firstOrNull { it.id == id } ?: Light
     }
+}
+
+/** One hue in three steps: a card, a shape on that card, and what is written on either. In One UI the first two are the ends of an icon's gradient. */
+@Immutable
+data class Tone(val bg: Color, val deep: Color, val on: Color)
+
+/** The hues of the phone's look. Each engine keeps one, everywhere it is shown. */
+@Immutable
+data class Tones(val claude: Tone, val codex: Tone, val gemini: Tone, val violet: Tone, val sand: Tone) {
+    val all get() = listOf(claude, codex, gemini, violet)
 }
 
 /**
@@ -110,6 +124,16 @@ data class Scheme(
     val lineMark: Color,
     /** One colour per subagent, the same name always the same colour. */
     val agents: List<Color>,
+    /** Bars, chips and round buttons: one step above [surface]. */
+    val raised: Color,
+    /** Text and icons on [accentSoft], and on [errorSoft]. */
+    val onAccentSoft: Color,
+    val onErrorSoft: Color,
+    val tones: Tones,
+    /** One UI's bar above the message box while a chat works, what is written on it, and its Stop. */
+    val bar: Color = Color(0xFF16181D),
+    val onBar: Color = Color(0xFFFFFFFF),
+    val stop: Color = Color(0xFFD9363B),
 )
 
 /** Pictures and video are shown on black whatever the theme, as every phone gallery does. */
@@ -121,6 +145,31 @@ object Media {
     /** Behind a PDF page: paper. */
     val paper = Color(0xFFFFFFFF)
 }
+
+private val LightTones = Tones(
+    claude = Tone(Color(0xFFF8DCCF), Color(0xFFECC6B4), Color(0xFF74300F)),
+    codex = Tone(Color(0xFFCDEBDC), Color(0xFFAEDAC4), Color(0xFF0F5137)),
+    gemini = Tone(Color(0xFFCFE0F7), Color(0xFFB4CDED), Color(0xFF123F78)),
+    violet = Tone(Color(0xFFE4D6F6), Color(0xFFD2BEEC), Color(0xFF4C2385)),
+    sand = Tone(Color(0xFFF7E3B9), Color(0xFFE9CD90), Color(0xFF5E4200)),
+)
+
+/** Samsung's own apps mark things with bright squares, the same in light and dark. */
+private val OneTones = Tones(
+    claude = Tone(Color(0xFFF79A5B), Color(0xFFE2653A), Color(0xFFFFFFFF)),
+    codex = Tone(Color(0xFF35C58A), Color(0xFF0E9A68), Color(0xFFFFFFFF)),
+    gemini = Tone(Color(0xFF5B9DFF), Color(0xFF5B62F0), Color(0xFFFFFFFF)),
+    violet = Tone(Color(0xFFB184FF), Color(0xFF7B4DF0), Color(0xFFFFFFFF)),
+    sand = Tone(Color(0xFFFFC24A), Color(0xFFF59A13), Color(0xFFFFFFFF)),
+)
+
+private val DarkTones = Tones(
+    claude = Tone(Color(0xFF5E2E17), Color(0xFF784026), Color(0xFFFFD9C8)),
+    codex = Tone(Color(0xFF174434), Color(0xFF255B47), Color(0xFFC4F0DA)),
+    gemini = Tone(Color(0xFF1C3D66), Color(0xFF2B5283), Color(0xFFD2E4FF)),
+    violet = Tone(Color(0xFF41296A), Color(0xFF563B85), Color(0xFFEADCFF)),
+    sand = Tone(Color(0xFF4D3A0D), Color(0xFF665020), Color(0xFFFFE3A6)),
+)
 
 object Schemes {
     /**
@@ -179,6 +228,10 @@ object Schemes {
             Color(0xFF2E7D32), Color(0xFF6A1B9A), Color(0xFFC2185B), Color(0xFF00838F),
             Color(0xFFEF6C00), Color(0xFF283593), Color(0xFF558B2F), Color(0xFF8D6E63),
         ),
+        raised = Color(0xFFEDEDED),
+        onAccentSoft = Color(0xFF123E7C),
+        onErrorSoft = Color(0xFFC62828),
+        tones = LightTones,
     )
 
     /**
@@ -240,6 +293,177 @@ object Schemes {
             Color(0xFF89D185), Color(0xFFB180D7), Color(0xFFC586C0), Color(0xFF9CDCFE),
             Color(0xFFD18616), Color(0xFF569CD6), Color(0xFFB5CEA8), Color(0xFFD7BA7D),
         ),
+        raised = Color(0xFF3C3C3C), // input.background
+        onAccentSoft = Color(0xFFFFFFFF), // list.activeSelectionForeground
+        onErrorSoft = Color(0xFFF48771), // errorForeground
+        tones = DarkTones,
+    )
+
+    /** The phone's light look: Material 3 Expressive, with the app's own blue. */
+    val PhoneLight = Light.copy(
+        page = Color(0xFFFAF8FF),
+        surface = Color(0xFFF0EFF8),
+        raised = Color(0xFFE7E6F0),
+        track = Color(0xFFDEDDE8),
+        text = Color(0xFF1A1B21),
+        icon = Color(0xFF1A1B21),
+        muted = Color(0xFF50515B),
+        faint = Color(0xFF6C6D78),
+        border = Color(0xFFC9C9D4),
+        hairline = Color(0xFFDEDDE8),
+        accent = Color(0xFF2F5FC4),
+        accentSoft = Color(0xFFDAE2FF),
+        onAccentSoft = Color(0xFF12347F),
+        accentBorder = Color(0xFFB3C6FF),
+        quoteBg = Color(0xFFF0EFF8),
+        quoteBar = Color(0xFFB3C6FF),
+        focus = Color(0xFF2F5FC4),
+        button = Color(0xFF2F5FC4),
+        field = Color(0xFFE7E6F0),
+        hover = Color(0xFFE7E6F0),
+        badge = Color(0xFFB3261E),
+        ok = Color(0xFF1F7A4D),
+        okSoft = Color(0xFFCDEBDC),
+        error = Color(0xFFB3261E),
+        errorSoft = Color(0xFFF9DEDC),
+        onErrorSoft = Color(0xFF7A1712),
+        warn = Color(0xFF8A5A00),
+        warnSoft = LightTones.sand.bg,
+        warnText = LightTones.sand.on,
+        codeBg = Color(0xFFE7E6F0),
+        switchOff = Color(0xFF777783),
+        handle = Color(0xFFC9C9D4),
+        stageNow = Color(0xFF9DB2E4),
+        stageTodo = Color(0xFFDEDDE8),
+        waiting = Color(0xFF8E8F9B),
+        openBg = Color(0xFFF0EFF8),
+    )
+
+    /** The phone's dark look: the same blue and the same hues, turned for a dark page. */
+    val PhoneDark = VsDark.copy(
+        page = Color(0xFF101116),
+        surface = Color(0xFF1B1C22),
+        raised = Color(0xFF25262D),
+        track = Color(0xFF32333B),
+        text = Color(0xFFE5E4ED),
+        icon = Color(0xFFE5E4ED),
+        muted = Color(0xFFB4B4C0),
+        faint = Color(0xFF9192A0),
+        border = Color(0xFF44454F),
+        hairline = Color(0xFF32333B),
+        accent = Color(0xFFB3C6FF),
+        accentSoft = Color(0xFF2C447F),
+        onAccentSoft = Color(0xFFDCE3FF),
+        accentBorder = Color(0xFF5873B8),
+        quoteBg = Color(0xFF1B1C22),
+        quoteBar = Color(0xFF5873B8),
+        focus = Color(0xFFB3C6FF),
+        button = Color(0xFFB3C6FF),
+        onButton = Color(0xFF0B2C70),
+        field = Color(0xFF25262D),
+        hover = Color(0xFF25262D),
+        badge = Color(0xFFFFB4AB),
+        ok = Color(0xFF85D6A9),
+        okSoft = Color(0xFF174434),
+        error = Color(0xFFFFB4AB),
+        errorSoft = Color(0xFF6E1F1A),
+        onErrorSoft = Color(0xFFFFDAD6),
+        warn = Color(0xFFF0C566),
+        onWarn = Color(0xFF3A2A00),
+        warnSoft = DarkTones.sand.bg,
+        warnText = DarkTones.sand.on,
+        codeBg = Color(0xFF25262D),
+        switchOff = Color(0xFF9192A0),
+        handle = Color(0xFF55565F),
+        stageNow = Color(0xFF6D82B8),
+        stageTodo = Color(0xFF32333B),
+        waiting = Color(0xFF858694),
+        openBg = Color(0xFF1B1C22),
+        diffDelBg = Color(0xFF5A1F1B),
+        diffDelText = Color(0xFFFFDAD6),
+        diffAddBg = Color(0xFF174434),
+        diffAddText = Color(0xFFC4F0DA),
+    )
+
+    /** Samsung's One UI, light: white cards on grey. */
+    val OneLight = PhoneLight.copy(
+        // Its page is darker than white: the orange needs a little more to read on it.
+        agents = PhoneLight.agents.map { if (it == Color(0xFFEF6C00)) Color(0xFFDD5F00) else it },
+        page = Color(0xFFF1F1F4),
+        surface = Color(0xFFFFFFFF),
+        raised = Color(0xFFE9E9ED),
+        track = Color(0xFFE4E4EA),
+        text = Color(0xFF0C0C0E),
+        icon = Color(0xFF0C0C0E),
+        muted = Color(0xFF62626A),
+        faint = Color(0xFF6F6F78),
+        border = Color(0xFFCDCDD4),
+        hairline = Color(0xFFECECF0),
+        accent = Color(0xFF1F5FD8),
+        accentSoft = Color(0xFFE3ECFE),
+        onAccentSoft = Color(0xFF1C4FB0),
+        accentBorder = Color(0xFFB9CFFA),
+        quoteBg = Color(0xFFFFFFFF),
+        quoteBar = Color(0xFF8FB1F5),
+        focus = Color(0xFF1F5FD8),
+        button = Color(0xFF1F5FD8),
+        field = Color(0xFFE9E9ED),
+        hover = Color(0xFFE9E9ED),
+        badge = Color(0xFFD9363B),
+        ok = Color(0xFF0B7F3E),
+        okSoft = Color(0xFFDDF5E6),
+        error = Color(0xFFC92A30),
+        errorSoft = Color(0xFFFDE7E7),
+        onErrorSoft = Color(0xFF8E1A1F),
+        warn = Color(0xFF8A5A00),
+        warnSoft = Color(0xFFFFF1D6),
+        warnText = Color(0xFF7A4B00),
+        codeBg = Color(0xFFE2E2E8),
+        handle = Color(0xFFCDCDD4),
+        stageNow = Color(0xFF9DBBF5),
+        stageTodo = Color(0xFFE4E4EA),
+        openBg = Color(0xFFFFFFFF),
+        tones = OneTones,
+    )
+
+    /** One UI's dark: cards on black, which an OLED screen leaves unlit. */
+    val OneDark = PhoneDark.copy(
+        page = Color(0xFF000000),
+        surface = Color(0xFF18181B),
+        raised = Color(0xFF2C2C31),
+        track = Color(0xFF34343A),
+        text = Color(0xFFF6F6F8),
+        icon = Color(0xFFF6F6F8),
+        muted = Color(0xFFA9A9B2),
+        faint = Color(0xFF92929C),
+        border = Color(0xFF47474E),
+        hairline = Color(0xFF2A2A2F),
+        accent = Color(0xFF7FACFF),
+        accentSoft = Color(0xFF1B2C50),
+        onAccentSoft = Color(0xFFB9D1FF),
+        accentBorder = Color(0xFF33518F),
+        quoteBg = Color(0xFF18181B),
+        quoteBar = Color(0xFF33518F),
+        focus = Color(0xFF7FACFF),
+        button = Color(0xFF2F6BE0),
+        onButton = Color(0xFFFFFFFF),
+        field = Color(0xFF2C2C31),
+        hover = Color(0xFF2C2C31),
+        badge = Color(0xFFD9363B),
+        ok = Color(0xFF3CCB7F),
+        okSoft = Color(0xFF12331F),
+        error = Color(0xFFFF7B7B),
+        errorSoft = Color(0xFF3C1D1F),
+        onErrorSoft = Color(0xFFFFC9C9),
+        warnSoft = Color(0xFF33270F),
+        warnText = Color(0xFFFFD98A),
+        codeBg = Color(0xFF2A2A30),
+        handle = Color(0xFF55555E),
+        stageNow = Color(0xFF3A5792),
+        stageTodo = Color(0xFF34343A),
+        openBg = Color(0xFF18181B),
+        tones = OneTones,
+        bar = Color(0xFF2A2A30),
     )
 
     /** The scheme a highlighted file's own background belongs with: an older server colours in Light+ whatever was asked. */
@@ -300,6 +524,13 @@ object Palette {
     val diffAddBg get() = scheme.diffAddBg
     val diffAddText get() = scheme.diffAddText
     val agents get() = scheme.agents
+    val raised get() = scheme.raised
+    val onAccentSoft get() = scheme.onAccentSoft
+    val onErrorSoft get() = scheme.onErrorSoft
+    val tones get() = scheme.tones
+    val bar get() = scheme.bar
+    val onBar get() = scheme.onBar
+    val stop get() = scheme.stop
 
     /** The name Shiki knows the matching editor theme by, for source files. */
     val codeTheme: String get() = if (dark) "dark-vs" else "light-plus"
@@ -309,7 +540,7 @@ val Mono = FontFamily.Monospace
 
 /** Text styles; read each time, so their colours follow the theme. */
 object Type {
-    val body get() = sized(15, 22, desk = 14, deskLine = 21, Palette.text)
+    val body get() = sized(15, 21, desk = 14, deskLine = 21, Palette.text)
     val small get() = sized(13, 18, desk = 13, deskLine = 18, Palette.muted)
     val tiny get() = sized(12, 16, desk = 11, deskLine = 15, Palette.faint)
     val code get() = sized(13, 19, desk = 12, deskLine = 18, Palette.text).copy(fontFamily = Mono)
@@ -318,12 +549,11 @@ object Type {
     /** A phone is read at arm's length; a desktop's text is a little smaller and closer set. */
     private fun sized(size: Int, line: Int, desk: Int, deskLine: Int, color: Color) =
         if (Form.desktop) TextStyle(fontSize = desk.sp, lineHeight = deskLine.sp, color = color)
-        else TextStyle(fontSize = size.sp, lineHeight = line.sp, color = color)
+        else TextStyle(fontSize = size.sp, lineHeight = line.sp, color = color, fontFamily = Form.font)
 }
 
 /** Material's colours for a scheme: switches, dialogs, sheets, menus and fields take theirs from here. */
 fun materialColors(s: Scheme): ColorScheme = if (!s.dark) {
-    // Exactly what the light app has always passed.
     lightColorScheme(
         primary = s.accent,
         onPrimary = s.onButton,
@@ -334,8 +564,8 @@ fun materialColors(s: Scheme): ColorScheme = if (!s.dark) {
         error = s.error,
         outline = s.border,
     ).let {
-        // A desktop's menus and dialogs are plain, without Material's own lilac.
-        if (!Form.desktop) it else it.copy(
+        // Menus, dialogs and sheets in the app's own colours, not Material's lilac.
+        it.copy(
             onSurfaceVariant = s.muted,
             surfaceVariant = s.track,
             surfaceTint = s.surface,
@@ -356,7 +586,7 @@ fun materialColors(s: Scheme): ColorScheme = if (!s.dark) {
         onSecondary = s.onButton,
         // The navigation bar's pill: the selected list row.
         secondaryContainer = s.accentSoft,
-        onSecondaryContainer = s.onButton,
+        onSecondaryContainer = s.onAccentSoft,
         tertiary = s.accent,
         onTertiary = s.onButton,
         background = s.page,
@@ -405,12 +635,37 @@ private val DeskTypography = androidx.compose.material3.Typography().run {
     )
 }
 
+/** Dialogs, menus and sheets on a phone: as round as its cards. */
+private val PhoneShapes = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+)
+
+/** Material's own text in the phone's font, the title of a dialog in a size that suits the rest. */
+private fun phoneTypography(font: FontFamily) = androidx.compose.material3.Typography().run {
+    copy(
+        headlineSmall = headlineSmall.copy(fontFamily = font, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+        titleLarge = titleLarge.copy(fontFamily = font),
+        titleMedium = titleMedium.copy(fontFamily = font),
+        titleSmall = titleSmall.copy(fontFamily = font),
+        bodyLarge = bodyLarge.copy(fontFamily = font, letterSpacing = 0.sp),
+        bodyMedium = bodyMedium.copy(fontFamily = font, letterSpacing = 0.sp),
+        bodySmall = bodySmall.copy(fontFamily = font, letterSpacing = 0.sp),
+        labelLarge = labelLarge.copy(fontFamily = font, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold),
+        labelMedium = labelMedium.copy(fontFamily = font),
+        labelSmall = labelSmall.copy(fontFamily = font),
+    )
+}
+
 @Composable
 fun PersistTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = materialColors(Palette.scheme),
-        shapes = if (Form.desktop) DeskShapes else MaterialTheme.shapes,
-        typography = if (Form.desktop) DeskTypography else MaterialTheme.typography,
+        shapes = if (Form.desktop) DeskShapes else PhoneShapes,
+        typography = if (Form.desktop) DeskTypography else androidx.compose.runtime.remember(Form.font) { phoneTypography(Form.font) },
     ) {
         // Icons outside any Material surface take this, not Compose's black.
         androidx.compose.runtime.CompositionLocalProvider(

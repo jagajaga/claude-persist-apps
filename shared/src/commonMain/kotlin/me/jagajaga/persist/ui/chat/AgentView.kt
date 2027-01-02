@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -95,7 +94,7 @@ fun AgentView(store: Store, sessionId: String, agent: BoardAgent, onClose: () ->
     LaunchedEffect(items.size) { if (following && items.isNotEmpty()) list.scrollToItem(items.size) }
 
     Column(modifier.background(Palette.page)) {
-        Row(Modifier.fillMaxWidth().background(Palette.surface).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(if (me.jagajaga.persist.ui.Form.desktop) Palette.surface else Palette.page).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to tasks") }
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                 Text(agent.description, style = Type.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -119,7 +118,7 @@ fun AgentView(store: Store, sessionId: String, agent: BoardAgent, onClose: () ->
                 )
             }
         }
-        Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
+        if (me.jagajaga.persist.ui.Form.desktop) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
         when {
             !loaded && failed -> Note("Can't reach the server right now")
             !loaded -> Note("Loading…")
@@ -128,10 +127,10 @@ fun AgentView(store: Store, sessionId: String, agent: BoardAgent, onClose: () ->
                 state = list,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = if (me.jagajaga.persist.ui.Form.desktop) Arrangement.spacedBy(10.dp) else threadGap(),
             ) {
                 if (earlier) item(key = "earlier") { Text("Only its latest steps are kept.", style = Type.small) }
-                items(items, key = { it.key }) { item -> ThreadItemView(item, onPermission = { _, _ -> }, onAnswers = { _, _ -> }) }
+                threadItems(items) { item, joined -> ThreadItemView(item, joined, onPermission = { _, _ -> }, onAnswers = { _, _ -> }) }
                 if (failed) item(key = "failed") { Text("Can't reach the server right now; showing what came before.", style = Type.small.copy(color = Palette.warn)) }
             }
         }

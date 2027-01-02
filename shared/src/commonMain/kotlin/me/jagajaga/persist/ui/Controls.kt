@@ -1,5 +1,7 @@
 package me.jagajaga.persist.ui
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
@@ -212,7 +215,11 @@ fun Switch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
         return androidx.compose.material3.Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = androidx.compose.material3.SwitchDefaults.colors(uncheckedThumbColor = Palette.switchOff, uncheckedBorderColor = Palette.switchOff),
+            // One UI's knob is white and as large when off; a thumb with something in it stays that size.
+            thumbContent = if (Form.oneUi) ({ Box(Modifier.size(1.dp)) }) else null,
+            colors = if (Form.oneUi) androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = Palette.onButton, uncheckedThumbColor = Palette.onButton, uncheckedTrackColor = Palette.switchOff, uncheckedBorderColor = Color.Transparent,
+            ) else androidx.compose.material3.SwitchDefaults.colors(uncheckedThumbColor = Palette.switchOff, uncheckedBorderColor = Palette.switchOff),
         )
     }
     Box(
@@ -230,6 +237,7 @@ fun Switch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
  */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    if (!Form.desktop) return ConnectedChoice(options, selected, onSelect, modifier)
     val shape = Form.pill
     Row(modifier.height(IntrinsicSize.Min).clip(shape).background(Palette.surface).border(1.dp, Palette.border, shape).selectableGroup()) {
         options.forEachIndexed { i, label ->
@@ -240,8 +248,8 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     .background(if (on) Palette.button else androidx.compose.ui.graphics.Color.Transparent)
                     .hoverFill(!on)
                     .selectable(on, role = Role.RadioButton) { onSelect(i) }
-                    .heightIn(min = if (Form.desktop) 26.dp else 40.dp)
-                    .widthIn(min = if (Form.desktop) 44.dp else 52.dp)
+                    .heightIn(min = 26.dp)
+                    .widthIn(min = 44.dp)
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -253,6 +261,73 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
             }
         }
     }
+}
+
+/** Choices joined into one row on a phone, the chosen one filled and round. */
+@Composable
+private fun ConnectedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
+    val one = Form.oneUi
+    Row(
+        (if (one) modifier.background(Palette.raised, CircleShape).padding(3.dp) else modifier).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(if (one) 0.dp else 3.dp),
+    ) {
+        options.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                Modifier
+                    .heightIn(min = if (one) 34.dp else 38.dp)
+                    .widthIn(min = 52.dp)
+                    .joinedChoice(i, options.size, on)
+                    .selectable(on, role = Role.RadioButton) { onSelect(i) }
+                    .padding(horizontal = 13.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = Type.small.copy(color = joinedInk(on), fontWeight = FontWeight.SemiBold), maxLines = 1)
+            }
+        }
+    }
+}
+
+/** One of a row of choices: filled when it is the one, or One UI's lighter thumb in a grey track. */
+@Composable
+internal fun Modifier.joinedChoice(index: Int, count: Int, on: Boolean): Modifier {
+    if (!Form.oneUi) return clip(joinedShape(index, count, on)).background(if (on) Palette.button else Palette.raised)
+    if (!on) return clip(CircleShape)
+    // On dark the thumb is darker than its track: lighter would glare.
+    return shadow(1.dp, CircleShape).clip(CircleShape).background(if (Palette.dark) Palette.page else Palette.surface)
+}
+
+@Composable
+internal fun joinedInk(on: Boolean) = if (Form.oneUi) (if (on) Palette.text else Palette.muted) else if (on) Palette.onButton else Palette.text
+
+/**
+ * Answers to a question, joined into one row on its sand card. All alike, as
+ * none of them is the app's to recommend; more than fit one line stand below
+ * each other.
+ */
+@Composable
+fun JoinedButtons(labels: List<String>, modifier: Modifier = Modifier, enabled: Boolean = true, onPick: (Int) -> Unit) {
+    val stacked = labels.size > 3 || labels.any { it.length > 44 / labels.size }
+    val one: @Composable (Int, Modifier, Shape) -> Unit = { i, size, shape ->
+        Box(
+            size.heightIn(min = 40.dp).alpha(if (enabled) 1f else 0.5f).clip(if (Form.oneUi) RoundedCornerShape(20.dp) else shape).background(if (Form.oneUi) Palette.raised else Palette.tones.sand.deep)
+                .clickable(enabled = enabled, role = Role.Button) { onPick(i) }.padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(labels[i], style = Type.small.copy(color = if (Form.oneUi) Palette.text else Palette.tones.sand.on, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+    }
+    val gap = if (Form.oneUi) 8.dp else 3.dp
+    if (stacked) Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
+        for (i in labels.indices) one(i, Modifier.fillMaxWidth(), groupShape(i, labels.size))
+    } else Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+        for (i in labels.indices) one(i, Modifier.weight(1f).fillMaxHeight(), joinedShape(i, labels.size))
+    }
+}
+
+/** Button [index] of [count] joined side by side: round where the row ends, and all round when it is the one. */
+fun joinedShape(index: Int, count: Int, on: Boolean = false): RoundedCornerShape {
+    val left = if (on || index == 0) 20.dp else 8.dp
+    val right = if (on || index == count - 1) 20.dp else 8.dp
+    return RoundedCornerShape(topStart = left, bottomStart = left, topEnd = right, bottomEnd = right)
 }
 
 private val SHEET_WIDTH: Dp = 480.dp

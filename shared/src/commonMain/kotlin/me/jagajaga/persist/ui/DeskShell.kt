@@ -259,7 +259,7 @@ fun ScreenTitle(title: String, back: (() -> Unit)?, deep: Boolean = true, detail
             }
         }
     } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = if (back != null) 4.dp else 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             arrow()
             words()
             if (action != null) {

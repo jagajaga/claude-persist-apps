@@ -12,24 +12,42 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.DynamicFeed
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.DynamicFeed
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.DynamicFeed
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Settings
 import me.jagajaga.persist.ui.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import me.jagajaga.persist.ui.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import me.jagajaga.persist.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.platform.testTag
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -288,7 +306,7 @@ private fun Screens(c: Container, nav: NavHostController, chats: ChatNav, banner
             composable("server") {
                 Column(Modifier.fillMaxSize()) {
                     ScreenTitle("Server", back = { nav.popBackStack() }, deep = false)
-                    StatsScreen(c.store)
+                    StatsScreen(c.store, onAccounts = { nav.navigate("settings") })
                 }
             }
             if (Form.desktop) {
@@ -382,80 +400,171 @@ private fun NoChatOpen() {
 private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable () -> Unit) {
     val chats = LocalChats.current
     var mainOnly by rememberSaveable { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    val sessions by c.store.sessions.collectAsState()
-    val feed by c.store.feed.collectAsState()
-    Scaffold(
-        containerColor = Palette.page,
-        bottomBar = {
-            NavigationBar(containerColor = Palette.surface) {
-                Tab.entries.forEachIndexed { index, t ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        label = { Text(t.label) },
-                        icon = {
-                            Icon(
-                                when (t) {
-                                    Tab.Chats -> Icons.Filled.Chat
-                                    Tab.Feed -> Icons.Filled.DynamicFeed
-                                    Tab.Files -> Icons.Filled.Folder
-                                    Tab.Server -> Icons.Filled.Memory
-                                },
-                                contentDescription = t.label,
-                            )
-                        },
-                    )
-                }
-            }
-        },
-    ) { inner ->
-        Column(Modifier.fillMaxSize().padding(inner)) {
-            Row(
-                Modifier.fillMaxWidth().background(Palette.surface).padding(start = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(Tab.entries[tab].label, style = Type.title.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                if (Tab.entries[tab] == Tab.Feed) MainOnlyButton(mainOnly) { mainOnly = !mainOnly }
-                if (Tab.entries[tab] == Tab.Chats) {
-                    IconButton(onClick = { nav.navigate("import") }) {
-                        Icon(Icons.Filled.Download, contentDescription = "Import a Claude Code session")
-                    }
-                }
-                IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    val tab = Tab.entries[index]
+    val scope = rememberCoroutineScope()
+    val settings: @Composable () -> Unit = { RoundButton(Icons.Rounded.Settings, "Settings") { nav.navigate("settings") } }
+    val bar: @Composable (Modifier) -> Unit = { modifier -> PhoneNav(tab, { index = it.ordinal }, onNew = { nav.navigate("new") }, modifier) }
+    // The feed has its message box at the bottom, so the bar stands under it; the lists run on behind the bar.
+    if (tab == Tab.Feed) {
+        val feed by c.store.feed.collectAsState()
+        // Typing needs the room, and nobody changes place with the keyboard up.
+        val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        Column(Modifier.fillMaxSize().background(Palette.page)) {
+            PlaceTitle("Feed") {
+                MainOnlyButton(mainOnly) { mainOnly = !mainOnly }
+                settings()
             }
             banner()
-            when (Tab.entries[tab]) {
-                Tab.Chats -> {
-                    val viewed by c.store.viewed.collectAsState()
-                    val usage by c.store.usage.collectAsState()
-                    val geminiModels by c.store.geminiModels.collectAsState()
-                    val codexModels by c.store.codexModels.collectAsState()
-                    val scope = rememberCoroutineScope()
-                    ChatListScreen(
-                        sessions,
-                        geminiModels = geminiModels,
-                        codexModels = codexModels,
-                        onOpen = { chats.open(it.id) },
-                        onNew = { nav.navigate("new") },
-                        viewed = viewed,
-                        usage = usage?.let { u -> me.jagajaga.persist.ui.chat.Options.usageLine(u.windows) },
-                        onRename = { s, title -> scope.launch { runCatching { c.store.rename(s.id, title) } } },
-                        onDelete = { s -> scope.launch { runCatching { c.store.delete(s.id) } } },
-                        onNewHere = { s ->
-                            scope.launch { newChatLike(c, s) { chats.open(it) } }
-                        },
-                        onFork = { s ->
-                            scope.launch { forkChat(c, s) { chats.open(it) } }
-                        },
+            Box(Modifier.weight(1f)) { FeedScreen(c.store, feed, mainOnly) { id -> openFromFeed(c, chats, id) } }
+            if (!typing) bar(Modifier)
+        }
+        return
+    }
+    Box(Modifier.fillMaxSize().background(Palette.page)) {
+        when (tab) {
+            Tab.Chats -> ChatListScreen(
+                c.store,
+                onOpen = { chats.open(it.id) },
+                onAnswer = {
+                    c.store.boards.showTasks(it.id, true)
+                    chats.open(it.id)
+                },
+                onImport = { nav.navigate("import") },
+                onSettings = { nav.navigate("settings") },
+                onRename = { s, title -> scope.launch { runCatching { c.store.rename(s.id, title) } } },
+                onDelete = { s -> scope.launch { runCatching { c.store.delete(s.id) } } },
+                onNewHere = { s -> scope.launch { newChatLike(c, s) { chats.open(it) } } },
+                onFork = { s -> scope.launch { forkChat(c, s) { chats.open(it) } } },
+                banner = banner,
+            )
+            Tab.Files -> FilesScreen(c.store, startPath = homeGuess(c), title = { PlaceTitle("Files") { settings() }; banner() })
+            else -> StatsScreen(c.store, onAccounts = { nav.navigate("settings") }, title = { ServerTitle(c.store, settings); banner() })
+        }
+        // What runs on behind the bar fades out, so the two never read as one.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Palette.page.copy(alpha = 0f), 0.6f to Palette.page))) {
+            bar(Modifier.padding(top = 14.dp))
+        }
+    }
+}
+
+/** Under the last row of a list, so that it ends above the bar. */
+internal val NAV_ROOM = 108.dp
+
+/** The four places, and a new chat from any of them. */
+@Composable
+private fun PhoneNav(tab: Tab, onTab: (Tab) -> Unit, onNew: () -> Unit, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (Form.oneUi) return@Row OneUiNav(tab, onTab, onNew)
+        Row(
+            Modifier.weight(1f).height(52.dp).shadow(6.dp, CircleShape).background(Palette.raised, CircleShape).padding(5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (t in Tab.entries) {
+                val on = t == tab
+                // The chosen one has the width of its name, the others share what is left.
+                Row(
+                    (if (on) Modifier else Modifier.weight(1f))
+                        .height(42.dp)
+                        .clip(CircleShape)
+                        .background(if (on) Palette.accentSoft else Color.Transparent)
+                        .selectable(on, role = Role.Tab) { onTab(t) }
+                        .padding(horizontal = if (on) 16.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    Icon(
+                        tabIcon(t, on),
+                        contentDescription = t.label,
+                        tint = if (on) Palette.onAccentSoft else Palette.muted,
+                        modifier = Modifier.size(23.dp),
                     )
+                    if (on) Text(t.label, style = Type.body.copy(fontSize = 14.sp, color = Palette.onAccentSoft, fontWeight = FontWeight.SemiBold), maxLines = 1)
                 }
-                Tab.Feed -> FeedScreen(c.store, feed, mainOnly) { id -> openFromFeed(c, chats, id) }
-                Tab.Files -> FilesScreen(c.store, startPath = homeGuess(c))
-                Tab.Server -> StatsScreen(c.store)
+            }
+        }
+        Box(
+            Modifier.size(52.dp).shadow(6.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(Palette.button).clickable(onClick = onNew),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Add, contentDescription = "New chat", tint = Palette.onButton, modifier = Modifier.size(26.dp)) }
+    }
+}
+
+private fun tabIcon(t: Tab, on: Boolean) = when (t) {
+    Tab.Chats -> if (on) Icons.Rounded.Forum else Icons.Outlined.Forum
+    Tab.Feed -> if (on) Icons.Rounded.DynamicFeed else Icons.Outlined.DynamicFeed
+    Tab.Files -> if (on) Icons.Rounded.Folder else Icons.Outlined.Folder
+    Tab.Server -> if (on) Icons.Rounded.Dns else Icons.Outlined.Dns
+}
+
+/** The same bar as One UI draws it: every place with its name under it, and a round button. */
+@Composable
+private fun RowScope.OneUiNav(tab: Tab, onTab: (Tab) -> Unit, onNew: () -> Unit) {
+    Row(Modifier.weight(1f).height(56.dp).shadow(6.dp, CircleShape).background(Palette.surface, CircleShape).padding(5.dp)) {
+        for (t in Tab.entries) {
+            val on = t == tab
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) Palette.raised else Color.Transparent).selectable(on, role = Role.Tab) { onTab(t) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                val ink = if (on) Palette.text else Palette.muted
+                Icon(tabIcon(t, on), contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+                // In dp, as the bar's height is: larger text would be cut by it.
+                val size = with(androidx.compose.ui.platform.LocalDensity.current) { 11.dp.toSp() }
+                Text(t.label, style = Type.tiny.copy(color = ink, fontSize = size, lineHeight = size * 1.3f, fontWeight = FontWeight.SemiBold), maxLines = 1)
             }
         }
     }
+    Box(Modifier.size(56.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(Palette.button).clickable(onClick = onNew), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Add, contentDescription = "New chat", tint = Palette.onButton, modifier = Modifier.size(28.dp))
+    }
+}
+
+/** The top of one of the places: its name, and what can be done there. */
+@Composable
+private fun PlaceTitle(title: String, actions: @Composable RowScope.() -> Unit) = PlaceBar({
+    Text(title, style = Type.title.copy(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold))
+}, actions)
+
+@Composable
+private fun PlaceBar(title: @Composable RowScope.() -> Unit, actions: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = PHONE_EDGE, top = 4.dp, bottom = 8.dp).height(40.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        title()
+        Spacer(Modifier.weight(1f))
+        actions()
+    }
+}
+
+/** The server, with the version of Claude Persist it runs. */
+@Composable
+private fun ServerTitle(store: me.jagajaga.persist.data.Store, settings: @Composable () -> Unit) {
+    var version by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { store.serverVersion()?.let { version = it } }
+    if (Form.oneUi) return Box {
+        me.jagajaga.persist.ui.BigTitle("Server", androidx.compose.ui.text.buildAnnotatedString {
+            val v = version ?: return@buildAnnotatedString
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = Palette.ok, fontWeight = FontWeight.SemiBold)); append("Connected"); pop()
+            append(" · version $v")
+        })
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp)) { settings() }
+    }
+    PlaceBar({
+        Text("Server", style = Type.title.copy(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold))
+        version?.let {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Palette.ok, modifier = Modifier.size(15.dp))
+            Text(it, style = Type.small.copy(color = Palette.ok, fontWeight = FontWeight.SemiBold))
+        }
+    }) { settings() }
 }
 
 /** Where the work lives: the common parent of the chats' folders, else /. */
@@ -563,22 +672,25 @@ private fun SettingsScreen(c: Container, nav: NavHostController) {
         Modifier.fillMaxSize().verticalScroll(scroll),
         contentAlignment = Alignment.TopCenter,
     ) { Column(
-        Modifier.widthIn(max = Layout.SETTINGS_MAX_WIDTH).fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.widthIn(max = Layout.SETTINGS_MAX_WIDTH).fillMaxWidth()
+            .then(if (Form.desktop) Modifier.padding(16.dp) else Modifier.padding(start = PHONE_EDGE, end = PHONE_EDGE, bottom = 24.dp).navigationBarsPadding()),
+        verticalArrangement = Arrangement.spacedBy(if (Form.desktop) 12.dp else 8.dp),
     ) {
         if (!Form.desktop) ScreenTitle("Settings", back = { nav.popBackStack() })
-        me.jagajaga.persist.ui.ServerForm(c, buttonLabel = "Save") {
-            c.gateway.reconnectNow()
-            nav.popBackStack()
+        Section(deskGap = 12.dp) {
+            me.jagajaga.persist.ui.ServerForm(c, buttonLabel = "Save") {
+                c.gateway.reconnectNow()
+                nav.popBackStack()
+            }
+            OutlinedButton(onClick = { nav.navigate("login") }) { Text("Log in again") }
         }
-        OutlinedButton(onClick = { nav.navigate("login") }) { Text("Log in again") }
         ThemeSection(c)
         NotifySection(c)
         AccountsSection(c)
         GeminiSection(c)
         CodexSection(c)
         c.platform.ThisMachineSection()
-        c.platform.UpdateSection(c)
+        Section(deskGap = 12.dp) { c.platform.UpdateSection(c) }
         OutlinedButton(onClick = {
             c.platform.logOut()
             c.gateway.reconnectNow()
@@ -602,7 +714,7 @@ private fun AccountsSection(c: Container) {
     var refreshAfter by remember { mutableStateOf(false) }
     LaunchedEffect(refreshAfter) { if (refreshAfter) { c.store.refreshOptions(); refreshAfter = false } }
     fun nameOf(a: me.jagajaga.persist.data.AccountInfo) = if (a.configDir == null) "default" else a.name
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Section {
         Text("Claude accounts", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
         if (accounts.isEmpty()) Text("Loading…", style = Type.tiny)
         for ((i, a) in accounts.withIndex()) {
@@ -733,7 +845,7 @@ private fun GeminiSection(c: Container) {
     LaunchedEffect(refreshAfter) { if (refreshAfter) { c.store.refreshGemini(); refreshAfter = false } }
     val s = status
     if (s == null && accounts.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Section {
         Text("Gemini (Antigravity)", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
         if (accounts.isNotEmpty()) {
             if (s?.installed == false) {
@@ -816,7 +928,7 @@ fun CodexSection(c: Container) {
     val s = status
     if (s == null && accounts.isEmpty()) return
     fun nameOf(a: me.jagajaga.persist.data.CodexAccountInfo) = if (a.configDir == null) "default" else a.name
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Section {
         Text("Codex (ChatGPT)", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
         if (s?.installed == false) {
             Text("Codex isn't installed on the server", style = Type.tiny.copy(color = Palette.error))
@@ -935,7 +1047,7 @@ private fun NotifySection(c: Container) {
             apply()
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Section {
         Text("Notifications", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
         NotifyRow("When a chat needs me", "A permission to allow (\"Allow Bash?\") or a question to answer", needsMe) { want -> switch(want) { needsMe = it } }
         NotifyRow("When a turn finishes", "With the first line of what it did", done) { want -> switch(want) { done = it } }
@@ -948,10 +1060,17 @@ private fun NotifySection(c: Container) {
     }
 }
 
-/** Light, or VS Code's Dark (Visual Studio): every screen repaints at once. */
+/** Light or dark: every screen repaints at once. */
 @Composable
 private fun ThemeSection(c: Container) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Section(deskGap = 2.dp) {
+        if (!Form.desktop) {
+            Text("Look", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+            me.jagajaga.persist.ui.Segmented(me.jagajaga.persist.ui.Look.entries.map { it.label }, Form.look.ordinal, {
+                Form.look = me.jagajaga.persist.ui.Look.entries[it]
+                c.settings.look = Form.look.id
+            }, Modifier.padding(bottom = 4.dp))
+        }
         Text("Theme", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
         for (choice in ThemeChoice.entries) {
             val selected = Palette.theme == choice
@@ -965,7 +1084,7 @@ private fun ThemeSection(c: Container) {
                     .semantics { this.selected = selected },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                androidx.compose.material3.RadioButton(selected = selected, onClick = null, modifier = (if (Form.desktop) Modifier.scale(0.8f).padding(end = 6.dp, top = 2.dp, bottom = 2.dp) else Modifier.padding(end = 10.dp, top = 10.dp, bottom = 10.dp)))
+                androidx.compose.material3.RadioButton(selected = selected, onClick = null, modifier = (if (Form.desktop) Modifier.scale(0.8f).padding(end = 6.dp, top = 2.dp, bottom = 2.dp) else Modifier.padding(end = 10.dp, top = 6.dp, bottom = 6.dp)))
                 Text(choice.label, style = Type.body)
             }
         }
@@ -975,7 +1094,7 @@ private fun ThemeSection(c: Container) {
 @Composable
 private fun NotifyRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).then(if (Form.desktop) Modifier else Modifier.padding(end = 12.dp))) {
             Text(title, style = Type.body)
             Text(detail, style = Type.tiny)
         }
@@ -1000,11 +1119,13 @@ private fun ImportScreen(c: Container, nav: NavHostController) {
         val items = list
         if (items == null && error == null) Text("Looking…", style = Type.small, modifier = Modifier.padding(16.dp))
         if (items != null && items.isEmpty()) Text("No Claude Code sessions on the server", style = Type.small, modifier = Modifier.padding(16.dp))
-        androidx.compose.foundation.lazy.LazyColumn {
+        val phone = !Form.desktop
+        androidx.compose.foundation.lazy.LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (phone) PHONE_EDGE else 0.dp, vertical = if (phone) 4.dp else 0.dp)) {
             items(items.orEmpty().size) { i ->
                 val s = items!![i]
                 Column(
                     Modifier
+                        .then(if (phone) Modifier.groupRow(i, items.size) else Modifier)
                         .fillMaxWidth()
                         .background(Palette.surface)
                         .clickable(enabled = !busy) {
@@ -1021,7 +1142,7 @@ private fun ImportScreen(c: Container, nav: NavHostController) {
                     Text(s.title.ifBlank { s.sdkSessionId }, style = Type.body, maxLines = 2)
                     Text("${me.jagajaga.persist.ui.ago(s.mtimeMs.toLong())} · ${s.cwd}", style = Type.tiny, maxLines = 1)
                 }
-                androidx.compose.material3.HorizontalDivider(color = Palette.border)
+                if (!phone) androidx.compose.material3.HorizontalDivider(color = Palette.border)
             }
         }
     }
