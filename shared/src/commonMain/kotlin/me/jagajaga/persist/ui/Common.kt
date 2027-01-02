@@ -95,7 +95,7 @@ fun ConnectionBanner(
         is ConnectionState.NeedsLogin -> Triple("Login expired$queuedText", Palette.errorSoft, "Log in" to onLogin)
     }
     Row(
-        (if (Form.desktop) Modifier.fillMaxWidth().background(color) else Modifier.padding(start = PHONE_EDGE, end = PHONE_EDGE, bottom = 8.dp).fillMaxWidth().background(color, Form.card))
+        (if (Form.desktop) Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().background(color, RoundedCornerShape(10.dp)) else Modifier.padding(start = PHONE_EDGE, end = PHONE_EDGE, bottom = 8.dp).fillMaxWidth().background(color, Form.card))
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -117,7 +117,7 @@ fun Badge(text: String, color: Color) {
     Text(
         text,
         style = Type.tiny.copy(color = color, fontWeight = FontWeight.Medium),
-        modifier = Modifier.border(1.dp, color, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+        modifier = (if (Form.desktop) Modifier.background(color.copy(alpha = 0.13f), RoundedCornerShape(50)) else Modifier.border(1.dp, color, RoundedCornerShape(4.dp))).padding(horizontal = if (Form.desktop) 7.dp else 5.dp, vertical = 1.dp),
     )
 }
 
@@ -125,14 +125,13 @@ fun Badge(text: String, color: Color) {
 @Composable
 fun Toggle(text: String, on: Boolean, onClick: () -> Unit) {
     val shape = if (Form.desktop) RoundedCornerShape(50) else RoundedCornerShape(if (on && !Form.oneUi) 12.dp else 18.dp)
-    val off = if (Form.desktop) Palette.surface else if (Form.oneUi) Color.Transparent else Palette.raised
+    val off = if (Form.desktop) Palette.raised else if (Form.oneUi) Color.Transparent else Palette.raised
     val fill = if (Form.oneUi) Palette.text else Palette.button
     Box(
         Modifier
             .then(if (Form.desktop) Modifier else Modifier.height(36.dp))
             .clip(shape)
             .background(if (on) fill else off)
-            .then(if (Form.desktop) Modifier.border(1.dp, if (on) Palette.button else Palette.border, shape) else Modifier)
             .clickable(onClick = onClick)
             .semantics { selected = on }
             .padding(horizontal = if (Form.desktop) 12.dp else 14.dp, vertical = if (Form.desktop) 5.dp else 0.dp),
@@ -170,6 +169,26 @@ fun StatusDot(working: Boolean, error: Boolean = false, modifier: Modifier = Mod
     )
 }
 
+/** macOS's sign of something under way: spokes, the darkest going round in steps. */
+@Composable
+fun Spinner(color: Color = Palette.muted, size: androidx.compose.ui.unit.Dp = 15.dp, modifier: Modifier = Modifier) {
+    DisposableEffect(Unit) {
+        Pulse.users.intValue++
+        Pulse.spinners.intValue++
+        onDispose { Pulse.users.intValue--; Pulse.spinners.intValue-- }
+    }
+    androidx.compose.foundation.Canvas(modifier.size(size)) {
+        val turn = Pulse.turn.intValue
+        val r = this.size.minDimension / 2
+        for (k in 0 until 12) {
+            val behind = (turn - k + 12) % 12
+            val a = k * Math.PI / 6
+            val way = androidx.compose.ui.geometry.Offset(kotlin.math.sin(a).toFloat(), -kotlin.math.cos(a).toFloat())
+            drawLine(color, center + way * (r * 0.52f), center + way * (r * 0.92f), strokeWidth = r * 0.2f, cap = androidx.compose.ui.graphics.StrokeCap.Round, alpha = (1f - behind * 0.085f).coerceAtLeast(0.14f))
+        }
+    }
+}
+
 /**
  * One pulse for every working dot, in a few steps a second.
  *
@@ -181,9 +200,13 @@ fun StatusDot(working: Boolean, error: Boolean = false, modifier: Modifier = Mod
  */
 object Pulse {
     val users = androidx.compose.runtime.mutableIntStateOf(0)
+    val spinners = androidx.compose.runtime.mutableIntStateOf(0)
     val alpha = androidx.compose.runtime.mutableFloatStateOf(1f)
     private val steps = floatArrayOf(1f, 0.78f, 0.55f, 0.4f, 0.55f, 0.78f)
     private const val STEP_MS = 300L
+    /** How many twelfths round a desktop's spinner has gone; a phone has none, and nothing steps for it there. */
+    val turn = androidx.compose.runtime.mutableIntStateOf(0)
+    private const val TURN_MS = 100L
 
     /** Runs where the app is composed; still while no dot is working. */
     @Composable
@@ -198,7 +221,8 @@ object Pulse {
                 while (true) {
                     alpha.floatValue = steps[i]
                     i = (i + 1) % steps.size
-                    delay(STEP_MS)
+                    if (spinners.intValue == 0) delay(STEP_MS)
+                    else repeat((STEP_MS / TURN_MS).toInt()) { turn.intValue = (turn.intValue + 1) % 12; delay(TURN_MS) }
                 }
             }
         }

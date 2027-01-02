@@ -28,13 +28,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DynamicFeed
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -51,6 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -118,54 +120,107 @@ class DeskWindow(private val c: Container) {
 val LocalDeskWindow = staticCompositionLocalOf<DeskWindow?> { null }
 
 /** Height of the row along the top of every pane: the window is dragged by it, and the traffic lights sit in it. */
-val BAR_HEIGHT = 40.dp
+val BAR_HEIGHT = 52.dp
+
+/** How much of a pane its glass bars cover at the top and the bottom: what scrolls there starts and ends clear of them. */
+val LocalPaneInsets = androidx.compose.runtime.compositionLocalOf { PaddingValues(0.dp) }
+
+/** What the glass over this pane looks through to. */
+val LocalBehind = staticCompositionLocalOf<Backdrop?> { null }
 
 /**
- * A desktop window: the sidebar, what is open beside it, and the server's
- * pulse along the bottom. [pane] fills whatever the sidebar leaves.
+ * A desktop window: the sidebar from edge to edge, with the server's pulse at
+ * its foot, and beside it what is open. [pane] fills whatever the sidebar
+ * leaves. Nothing is drawn behind the sidebar, so that the Mac's glass shows.
  */
 @Composable
 internal fun DeskShell(window: DeskWindow, sidebar: @Composable () -> Unit, status: @Composable () -> Unit, pane: @Composable () -> Unit) {
     val desk = LocalContainer.current.platform.desk ?: return
-    Column(Modifier.fillMaxSize().background(Palette.page)) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val narrow = !Layout.sidebarFits(maxWidth)
-            SideEffect {
-                window.narrow = narrow
-                if (!narrow) window.over = false
-            }
-            Row(Modifier.fillMaxSize()) {
-                if (window.beside) {
-                    Box(Modifier.width(window.width).fillMaxHeight()) { sidebar() }
-                    VerticalDivider(color = Palette.border)
-                }
-                Box(Modifier.weight(1f).fillMaxHeight()) { pane() }
-            }
+    val side: @Composable () -> Unit = {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) { sidebar() }
+            HorizontalDivider(color = Palette.raised, thickness = 0.5.dp)
+            status()
+        }
+    }
+    val beside = window.width.takeIf { window.beside }
+    LaunchedEffect(beside) { desk.sidebarBeside(beside) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val narrow = !Layout.sidebarFits(maxWidth)
+        SideEffect {
+            window.narrow = narrow
+            if (!narrow) window.over = false
+        }
+        Row(Modifier.fillMaxSize()) {
             if (window.beside) {
-                // A few pixels either side of the line, so it can be caught.
-                val density = LocalDensity.current
-                Box(
-                    with(desk) { Modifier.offset(x = window.width - 3.dp).width(7.dp).fillMaxHeight().resizePointer() }
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures(onDragEnd = window::keepWidth) { change, by ->
-                                change.consume()
-                                window.resize(with(density) { by.toDp() })
-                            }
-                        }
-                        .semantics { contentDescription = "Sidebar width" },
-                )
+                Box(Modifier.width(window.width).fillMaxHeight().then(if (desk.sidebarGlass) Modifier else Modifier.background(Palette.sidebar))) { side() }
+                VerticalDivider(color = Palette.hairline, thickness = 0.5.dp)
             }
-            if (window.narrow && window.over) {
-                me.jagajaga.persist.platform.BackHandler { window.over = false }
-                Box(Modifier.fillMaxSize().background(Palette.scrim).pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { if (it.pressed) window.over = false; it.consume() } } } })
-                Row(Modifier.width(window.width).fillMaxHeight()) {
-                    Box(Modifier.weight(1f)) { sidebar() }
-                    VerticalDivider(color = Palette.border)
-                }
+            Box(Modifier.weight(1f).fillMaxHeight().background(Palette.page)) { pane() }
+        }
+        if (window.beside) {
+            // A few pixels either side of the line, so it can be caught.
+            val density = LocalDensity.current
+            Box(
+                with(desk) { Modifier.offset(x = window.width - 3.dp).width(7.dp).fillMaxHeight().resizePointer() }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(onDragEnd = window::keepWidth) { change, by ->
+                            change.consume()
+                            window.resize(with(density) { by.toDp() })
+                        }
+                    }
+                    .semantics { contentDescription = "Sidebar width" },
+            )
+        }
+        if (window.narrow && window.over) {
+            me.jagajaga.persist.platform.BackHandler { window.over = false }
+            Box(Modifier.fillMaxSize().background(Palette.scrim).pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { if (it.pressed) window.over = false; it.consume() } } } })
+            Box(Modifier.width(window.width).fillMaxHeight().background(Palette.sidebar)) {
+                side()
+                VerticalDivider(color = Palette.border, modifier = Modifier.align(Alignment.CenterEnd))
             }
         }
-        HorizontalDivider(color = Palette.border)
-        status()
+    }
+}
+
+/**
+ * A pane whose bars are glass: [content] fills it from edge to edge and is seen passing under
+ * [bars] at the top, which are [head] high, and [foot] at the bottom, as high as it needs to be.
+ * What must not end up under them keeps to [LocalPaneInsets].
+ */
+@Composable
+fun GlassPane(head: androidx.compose.ui.unit.Dp, bars: @Composable () -> Unit, foot: @Composable () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val page = Palette.page
+    val none = page.copy(alpha = 0f)
+    val behind = rememberBackdrop(page)
+    var footHeight by remember { mutableStateOf(116.dp) }
+    Box(modifier.fillMaxSize().clipToBounds()) {
+        CompositionLocalProvider(LocalPaneInsets provides PaddingValues(top = head, bottom = footHeight)) {
+            Box(Modifier.fillMaxSize().seenThroughGlass(behind)) { content() }
+        }
+        // What slides under the title fades into the page; so does what comes out below the message box.
+        if (head > 20.dp) Box(Modifier.fillMaxWidth().height(head - 20.dp).background(Brush.verticalGradient(0f to page, 0.62f to page, 1f to none)))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(40.dp).background(Brush.verticalGradient(0f to none, 0.75f to page, 1f to page)))
+        CompositionLocalProvider(LocalBehind provides behind) {
+            Column(Modifier.testTag("pane-bars").fillMaxWidth()) { bars() }
+            Column(
+                Modifier.testTag("pane-foot").align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { footHeight = with(density) { it.height.toDp() } },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { foot() }
+        }
+    }
+}
+
+/** A bar over a list that starts right below it: what scrolls up to it fades out instead of being cut off. */
+@Composable
+fun Modifier.scrollEdge(): Modifier {
+    if (!Form.desktop) return this
+    val page = Palette.page
+    return zIndex(1f).drawBehind {
+        val fade = 14.dp.toPx()
+        drawRect(page)
+        drawRect(Brush.verticalGradient(listOf(page, page.copy(alpha = 0f)), startY = size.height, endY = size.height + fade), topLeft = androidx.compose.ui.geometry.Offset(0f, size.height), size = androidx.compose.ui.geometry.Size(size.width, fade))
     }
 }
 
@@ -179,40 +234,19 @@ fun PaneBar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> U
     val desk = LocalContainer.current.platform.desk ?: return
     val window = LocalDeskWindow.current
     val alone = window != null && !window.beside
-    Column(modifier.fillMaxWidth().background(Palette.surface)) {
-        Row(
-            with(desk) { Modifier.movesWindow() }.fillMaxWidth().height(BAR_HEIGHT).padding(start = if (alone) desk.buttonsInset else 0.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (alone) SidebarButton(Modifier.padding(start = 8.dp))
-            content()
-        }
-        HorizontalDivider(color = Palette.hairline)
+    Row(
+        with(desk) { modifier.movesWindow() }.fillMaxWidth().height(BAR_HEIGHT).padding(start = if (alone) desk.buttonsInset else 0.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (alone) SidebarButton(Modifier.padding(start = 8.dp))
+        content()
     }
 }
 
 @Composable
 private fun SidebarButton(modifier: Modifier = Modifier) {
     val window = LocalDeskWindow.current ?: return
-    IconButton(onClick = window::toggle, modifier = modifier) { SidebarIcon() }
-}
-
-/** A window with its left part marked, drawn: the icon library's nearest is a drawer's three lines. */
-@Composable
-private fun SidebarIcon() {
-    val color = Palette.muted
-    androidx.compose.foundation.Canvas(Modifier.size(16.dp).semantics { contentDescription = "Sidebar" }) {
-        val line = 1.4.dp.toPx()
-        val top = 2.dp.toPx()
-        drawRoundRect(
-            color,
-            topLeft = Offset(line / 2, top),
-            size = androidx.compose.ui.geometry.Size(size.width - line, size.height - 2 * top),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.5.dp.toPx()),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(line),
-        )
-        drawLine(color, Offset(size.width * 0.38f, top), Offset(size.width * 0.38f, size.height - top), line)
-    }
+    IconButton(onClick = window::toggle, modifier = modifier) { Icon(MacIcons.Sidebar, contentDescription = "Sidebar", tint = Palette.muted, modifier = Modifier.size(18.dp)) }
 }
 
 /** The top of an opened file: back, and what the viewer puts after it. */
@@ -247,8 +281,8 @@ fun ScreenTitle(title: String, back: (() -> Unit)?, deep: Boolean = true, detail
         if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
     }
     if (Form.desktop) {
-        PaneBar {
-            Spacer(Modifier.width(if (deep && back != null) 8.dp else 16.dp))
+        PaneBar(Modifier.scrollEdge()) {
+            Spacer(Modifier.width(if (deep && back != null) 8.dp else 20.dp))
             if (deep) arrow()
             if (deep && back != null) Spacer(Modifier.width(6.dp))
             words()
@@ -297,33 +331,40 @@ internal fun Sidebar(c: Container, route: String?, selected: String?, actions: S
     val found = remember(sessions, query) { ChatOrder.matching(sessions, query) }
     val list = rememberLazyListState()
 
-    Column(Modifier.fillMaxSize().background(Palette.sidebar)) {
+    val heads by c.store.heads.collectAsState()
+    Column(Modifier.fillMaxSize()) {
         Row(
             with(desk) { Modifier.movesWindow() }.fillMaxWidth().height(BAR_HEIGHT).padding(end = 8.dp),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
-        ) { SidebarButton() }
-        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Place("New chat", Icons.Filled.Add, route == "new", actions.newChat)
-            Place("Feed", Icons.Filled.DynamicFeed, route == "feed") { actions.go("feed") }
-            Place("Files", Icons.Filled.Folder, route == "files") { actions.go("files") }
-            Place("Server", Icons.Filled.Memory, route == "server") { actions.go("server") }
+        ) {
+            SidebarButton()
+            IconButton(onClick = actions.newChat) { Icon(MacIcons.Compose, contentDescription = "New chat", tint = Palette.muted, modifier = Modifier.size(18.dp)) }
         }
-        Spacer(Modifier.height(10.dp))
         SearchField(query, { query = it }, asked = window.searches, onEnter = { found.firstOrNull()?.let(actions.open) }, Modifier.padding(horizontal = 10.dp))
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.padding(horizontal = 10.dp)) {
+            Place("Feed", MacIcons.Feed, route == "feed") { actions.go("feed") }
+            Place("Files", MacIcons.Folder, route == "files") { actions.go("files") }
+            Place("Server", MacIcons.Server, route == "server") { actions.go("server") }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 12.dp, top = 12.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Chats", style = Type.tiny.copy(color = Palette.muted, fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.weight(1f))
-            for (choice in ChatGrouping.entries) {
-                val on = choice == grouping
-                Text(
-                    if (choice == ChatGrouping.Recent) "Recent" else "By project",
-                    style = Type.tiny.copy(color = if (on) Palette.text else Palette.faint, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).hoverFill().clickable {
+            var choosing by remember { mutableStateOf(false) }
+            fun name(choice: ChatGrouping) = if (choice == ChatGrouping.Recent) "Recent" else "By project"
+            Box {
+                Row(Modifier.clip(RoundedCornerShape(6.dp)).hoverFill().clickable(onClickLabel = "Arrange chats") { choosing = true }.padding(start = 7.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name(grouping), style = Type.tiny.copy(color = Palette.muted, fontWeight = FontWeight.Medium))
+                    Icon(MacIcons.Choose, contentDescription = null, tint = Palette.muted, modifier = Modifier.padding(start = 2.dp).size(11.dp))
+                }
+                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                    for (choice in ChatGrouping.entries) MenuLine((if (choice == grouping) "✓  " else "     ") + name(choice)) {
+                        choosing = false
                         grouping = choice
                         c.settings.chatGrouping = choice.name
-                    }.semantics { this.selected = on }.padding(horizontal = 6.dp, vertical = 3.dp),
-                )
+                    }
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -333,6 +374,7 @@ internal fun Sidebar(c: Container, route: String?, selected: String?, actions: S
             val row: @Composable (SessionInfo, Boolean) -> Unit = { s, folder ->
                 SidebarChat(
                     s,
+                    doing = if (s.working) heads[s.id]?.line ?: "Working" else null,
                     detail = listOfNotNull(if (folder) s.folder else null, Engines.listModel(s, geminiModels, codexModels)).joinToString(" · "),
                     unread = s.lastActivityAt > (viewed[s.id] ?: 0L) && viewed.isNotEmpty(),
                     selected = s.id == selected && route == "main",
@@ -345,12 +387,12 @@ internal fun Sidebar(c: Container, route: String?, selected: String?, actions: S
                     MenuLine("Delete…", danger = true) { close(); deleting = s }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 8.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 8.dp)) {
                 if (grouping == ChatGrouping.Recent) {
                     items(ChatOrder.recent(found), key = { it.id }) { row(it, true) }
                 } else for ((folder, chats) in ChatOrder.byProject(found)) {
                     item(key = "h:$folder") {
-                        Text(folder, style = Type.tiny.copy(color = Palette.muted, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 3.dp))
+                        Text(folder, style = Type.tiny.copy(color = Palette.muted, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp, top = 10.dp, bottom = 3.dp))
                     }
                     items(chats, key = { it.id }) { row(it, false) }
                 }
@@ -370,15 +412,15 @@ private fun Place(label: String, icon: ImageVector, selected: Boolean, onClick: 
     Row(
         Modifier
             .fillMaxWidth()
-            .height(28.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(30.dp)
+            .clip(RoundedCornerShape(8.dp))
             .then(if (selected) Modifier.background(Palette.sidebarSelected) else Modifier.hoverFill())
             .clickable(onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = if (selected) Palette.sidebarSelectedText else Palette.muted, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = null, tint = if (selected) Palette.sidebarSelectedText else Palette.accent, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(9.dp))
         Text(label, style = Type.small.copy(color = if (selected) Palette.sidebarSelectedText else Palette.text), maxLines = 1)
     }
@@ -389,13 +431,13 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, asked: Int, on
     val focus = remember { FocusRequester() }
     LaunchedEffect(asked) { if (asked > 0) runCatching { focus.requestFocus() } }
     Row(
-        modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).background(Palette.field).padding(horizontal = 8.dp),
+        modifier.fillMaxWidth().height(30.dp).clip(RoundedCornerShape(15.dp)).background(Palette.field).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Search, contentDescription = null, tint = Palette.faint, modifier = Modifier.size(14.dp))
+        Icon(MacIcons.Search, contentDescription = null, tint = Palette.muted, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) Text("Search chats", style = Type.small.copy(color = Palette.faint))
+            if (query.isEmpty()) Text("Search", style = Type.small)
             BasicTextField(
                 query,
                 onQuery,
@@ -415,7 +457,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, asked: Int, on
 
 /** A chat in the sidebar: its menu is the right button, or the dots that come with the mouse. */
 @Composable
-private fun SidebarChat(s: SessionInfo, detail: String, unread: Boolean, selected: Boolean, onOpen: () -> Unit, menu: @Composable (close: () -> Unit) -> Unit) {
+private fun SidebarChat(s: SessionInfo, /** What it is at, while it works. */ doing: String?, detail: String, unread: Boolean, selected: Boolean, onOpen: () -> Unit, menu: @Composable (close: () -> Unit) -> Unit) {
     var menuAt by remember { mutableStateOf<DpOffset?>(null) }
     val density = LocalDensity.current
     val source = remember { MutableInteractionSource() }
@@ -427,31 +469,30 @@ private fun SidebarChat(s: SessionInfo, detail: String, unread: Boolean, selecte
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .hoverable(source)
                 .background(if (selected) Palette.sidebarSelected else if (lit) Palette.hover else Color.Transparent)
                 .onRightClick(s.id) { at -> menuAt = with(density) { DpOffset(at.x.toDp(), at.y.toDp()) } }
                 .clickable(onClick = onOpen)
                 .semantics { this.selected = selected }
-                .height(42.dp)
-                .padding(start = 8.dp, end = 4.dp),
+                .height(44.dp)
+                .padding(start = 9.dp, end = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Only what wants a look: working, or failed. A dot on every idle chat says nothing.
-            Box(Modifier.size(7.dp)) { if (s.working || s.status == "error") StatusDot(working = s.working, error = s.status == "error", modifier = Modifier.size(7.dp)) }
+            EngineMark(Engines.of(s), 26.dp)
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         s.title.ifBlank { "Untitled chat" },
-                        style = Type.small.copy(color = main, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal),
+                        style = Type.small.copy(color = main, fontWeight = if (unread || selected) FontWeight.SemiBold else FontWeight.Medium),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); Badge(it, if (selected) main else Palette.accent) }
                 }
-                if (detail.isNotEmpty()) Text(detail, style = Type.tiny.copy(color = quiet), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val line = doing ?: detail
+                if (line.isNotEmpty()) Text(line, style = Type.tiny.copy(color = quiet), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(6.dp))
             if (lit) {
@@ -459,7 +500,12 @@ private fun SidebarChat(s: SessionInfo, detail: String, unread: Boolean, selecte
                     Icon(Icons.Filled.MoreVert, contentDescription = "Chat menu", tint = quiet, modifier = Modifier.size(15.dp))
                 }
             } else {
-                Text(ago(s.lastActivityAt), style = Type.tiny.copy(color = if (unread && !selected) Palette.accent else quiet), maxLines = 1, modifier = Modifier.padding(end = 4.dp))
+                // Only what wants a look has a sign: at work, failed, or not yet read.
+                if (s.working) Spinner(quiet) else {
+                    Text(ago(s.lastActivityAt), style = Type.tiny.copy(color = quiet), maxLines = 1)
+                    val dot = if (s.status == "error") Palette.errorMark else if (unread) Palette.button else null
+                    if (dot != null && !selected) Box(Modifier.padding(start = 5.dp).size(8.dp).background(dot, androidx.compose.foundation.shape.CircleShape).semantics { contentDescription = if (s.status == "error") "Failed" else "New" })
+                }
             }
         }
         menuAt?.let { at ->

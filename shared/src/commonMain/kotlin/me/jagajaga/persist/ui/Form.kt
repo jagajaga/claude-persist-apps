@@ -36,16 +36,16 @@ object Form {
     val font: FontFamily get() = if (oneUi) FontFamily.Default else expressiveFont
 
     /** Text and the message box stop growing here: longer lines are hard to read. */
-    val readingWidth get() = if (desktop) 820.dp else androidx.compose.ui.unit.Dp.Infinity
+    val readingWidth get() = if (desktop) 760.dp else androidx.compose.ui.unit.Dp.Infinity
 
     /** The corners of a card, wherever it is. */
-    val cardCorner get() = if (desktop) 8.dp else if (oneUi) 24.dp else 18.dp
+    val cardCorner get() = if (desktop) 12.dp else if (oneUi) 24.dp else 18.dp
     val card get() = androidx.compose.foundation.shape.RoundedCornerShape(cardCorner)
 
     val tray get() = card
 
     /** A choice among a few, lit when it is the one. */
-    val pill get() = androidx.compose.foundation.shape.RoundedCornerShape(if (desktop) 6.dp else 12.dp)
+    val pill get() = androidx.compose.foundation.shape.RoundedCornerShape(if (desktop) 15.dp else 12.dp)
 
     /** Between the edge of the window and what is in it. */
     val edge get() = if (desktop) 24.dp else 14.dp

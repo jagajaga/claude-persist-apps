@@ -113,9 +113,8 @@ fun ProcessesSection(store: Store) {
     else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Processes", style = Type.title.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-            Chip("CPU", sort == ProcessSort.Cpu) { sort = ProcessSort.Cpu }
-            Spacer(Modifier.width(6.dp))
-            Chip("Memory", sort == ProcessSort.Memory) { sort = ProcessSort.Memory }
+            val sorts = listOf(ProcessSort.Cpu to "CPU", ProcessSort.Memory to "Memory")
+            me.jagajaga.persist.ui.Segmented(sorts.map { it.second }, sorts.indexOfFirst { it.first == sort }, { sort = sorts[it].first })
         }
         val snap = snapshot
         val staleSeconds = if (lastOkAt > 0) (now - lastOkAt) / 1000 else 0
@@ -148,7 +147,7 @@ fun ProcessesSection(store: Store) {
             val rows = ProcessList.sorted(snap.processes, sort)
             Card {
                 (if (showAll) rows else rows.take(SHOWN)).forEachIndexed { i, p ->
-                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
                     ProcessRow(p) { selected = p }
                 }
                 if (rows.size > SHOWN) {
@@ -371,25 +370,11 @@ private fun Detail(label: String, value: String) {
 }
 
 @Composable
-private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        text,
-        style = Type.small.copy(color = if (on) Palette.onButton else Palette.muted, fontWeight = FontWeight.Medium),
-        modifier = Modifier
-            .background(if (on) Palette.button else Palette.surface, me.jagajaga.persist.ui.Form.pill)
-            .border(1.dp, if (on) Palette.button else Palette.border, me.jagajaga.persist.ui.Form.pill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    )
-}
-
-@Composable
 private fun Card(highlight: Boolean = false, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, if (highlight) Palette.warn else Palette.border, me.jagajaga.persist.ui.Form.card)
-            .background(Palette.surface, me.jagajaga.persist.ui.Form.card)
+            .background(if (highlight) Palette.warnSoft else Palette.surface, me.jagajaga.persist.ui.Form.card)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) { content() }

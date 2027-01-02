@@ -24,7 +24,7 @@ class LookTest {
         assertEquals(Joined(before = true, after = false), Joined.of(a, b, other))
         assertEquals(Joined.Alone, Joined.of(b, other, null))
         Form.desktop = true
-        assertEquals("a desktop keeps its separate cards", Joined.Alone, Joined.of(a, b, a))
+        assertEquals("a Mac groups them too", Joined(before = true, after = true), Joined.of(a, b, a))
     }
 
     @Test

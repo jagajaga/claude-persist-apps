@@ -83,8 +83,8 @@ class AppStartTest {
         awaitChat()
         assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
         rule.onAllNodesWithText("Tasks").assertCountEquals(1)
-        // No room for the sidebar beside it.
-        rule.onAllNodesWithText("New chat").assertCountEquals(0)
+        // No room for the sidebar, with its list by "Recent", beside it.
+        rule.onAllNodesWithText("Recent").assertCountEquals(0)
     }
 
     @Test
@@ -95,7 +95,7 @@ class AppStartTest {
         awaitChat()
         assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
         // The sidebar is right there, so the chat has no arrow back to it.
-        rule.onAllNodesWithText("New chat").assertCountEquals(1)
+        rule.onAllNodesWithText("Recent").assertCountEquals(1)
         rule.onAllNodesWithContentDescription("Back").assertCountEquals(0)
         rule.onAllNodesWithText("Tasks").assertCountEquals(1)
     }
@@ -104,7 +104,7 @@ class AppStartTest {
     fun `import and settings are in the menu bar, not the sidebar`() {
         val app = app()
         show(app, 1200)
-        rule.onAllNodesWithText("New chat").assertCountEquals(1)
+        rule.onAllNodesWithText("Recent").assertCountEquals(1)
         rule.onAllNodesWithText("Import a session").assertCountEquals(0)
         rule.onAllNodesWithText("Settings").assertCountEquals(0)
         // File > Import a Session… still gets there.

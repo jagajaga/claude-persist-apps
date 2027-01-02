@@ -191,7 +191,8 @@ fun ChatPager(
                     val inView = id == current
                     val there = Modifier.weight(1f).fillMaxWidth()
                     if (moment != null) ChatMoment(store, id, moment, onLatest = { moments = moments - id }, there) else ChatThread(store, id, there, inView)
-                    NowLine(store, id, moving = inView || pager.isScrollInProgress)
+                    // A Mac has it in glass over the message box.
+                    if (!Form.desktop) NowLine(store, id, moving = inView || pager.isScrollInProgress)
                 }
             }
         }

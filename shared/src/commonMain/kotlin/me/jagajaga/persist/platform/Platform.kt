@@ -129,6 +129,12 @@ interface Desk {
     @Composable
     fun BoxScope.Scrollbar(state: androidx.compose.foundation.ScrollState)
 
+    /** The Mac's own glass lies behind the sidebar: whatever is drawn there must let it through. */
+    val sidebarGlass: Boolean get() = false
+
+    /** That glass as wide as the sidebar beside the chat; null when there is none beside it. */
+    fun sidebarBeside(width: androidx.compose.ui.unit.Dp?) {}
+
     /** A line for the foot of the sidebar when a newer version can be installed. */
     @Composable
     fun UpdateNotice()

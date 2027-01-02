@@ -18,13 +18,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** The looks the app can wear, as Settings offers them. */
-enum class ThemeChoice(val id: String, private val deskLabel: String, private val phoneLabel: String, val desk: Scheme, val phone: Scheme, val oneUi: Scheme) {
-    Light("light", "Light", "Light", Schemes.Light, Schemes.PhoneLight, Schemes.OneLight),
-    VsDark("vs-dark", "Dark (Visual Studio)", "Dark", Schemes.VsDark, Schemes.PhoneDark, Schemes.OneDark);
+enum class ThemeChoice(val id: String, val label: String, val desk: Scheme, val phone: Scheme, val oneUi: Scheme) {
+    Light("light", "Light", Schemes.MacLight, Schemes.PhoneLight, Schemes.OneLight),
+    VsDark("vs-dark", "Dark", Schemes.MacDark, Schemes.PhoneDark, Schemes.OneDark);
 
     /** A desktop window and each look of the phone have their own light and dark. */
     val scheme: Scheme get() = if (Form.desktop) desk else if (Form.oneUi) oneUi else phone
-    val label: String get() = if (Form.desktop) deskLabel else phoneLabel
 
     companion object {
         /** A stored id back to its theme; nothing stored, or an id from a later version, is Light. */
@@ -134,7 +133,31 @@ data class Scheme(
     val bar: Color = Color(0xFF16181D),
     val onBar: Color = Color(0xFFFFFFFF),
     val stop: Color = Color(0xFFD9363B),
+    /** A tick, a bar or a dot that says done or failed, brighter than words in [ok] and [error] may be; null is the same as those. */
+    val okMark: Color? = null,
+    val errorMark: Color? = null,
 )
+
+/** What glass is made of: its own colour over what it bends, and how the light catches it. */
+@Immutable
+data class GlassInk(
+    val body: Color,
+    /** How much of its own colour it has; the edge has less. */
+    val bodyAlpha: Float,
+    /** How much livelier colours are behind it: 1 is as they are. */
+    val saturation: Float,
+    /** The bright line along its edge, and the soft light inside the far one. */
+    val rim: Float,
+    val glow: Float,
+    /** The thin dark line that sets it off. */
+    val line: Float,
+    val shadow: Color,
+) {
+    companion object {
+        val Light = GlassInk(Color(0xFFFFFFFF), 0.54f, 1.45f, 0.98f, 0.35f, 0.13f, Color(0x2B000000))
+        val Dark = GlassInk(Color(0xFF333337), 0.50f, 1.45f, 0.62f, 0.10f, 0.25f, Color(0x6B000000))
+    }
+}
 
 /** Pictures and video are shown on black whatever the theme, as every phone gallery does. */
 object Media {
@@ -297,6 +320,101 @@ object Schemes {
         onAccentSoft = Color(0xFFFFFFFF), // list.activeSelectionForeground
         onErrorSoft = Color(0xFFF48771), // errorForeground
         tones = DarkTones,
+    )
+
+    /**
+     * The Mac window in Apple's own system colours, as macOS names them: a
+     * white page, grey groups on it, and the system blue. Blue and red as
+     * words, and under white ones, are a shade deeper, so that they read.
+     */
+    val MacLight = Light.copy(
+        page = Color(0xFFFFFFFF), // windowBackgroundColor
+        surface = Color(0xFFF5F5F7),
+        raised = Color(0x12000000), // secondarySystemFill, over whatever it lies on
+        track = Color(0xFFE8E8EB),
+        text = Color(0xFF262626), // labelColor: black at 85%
+        icon = Color(0xFF262626),
+        muted = Color(0xFF6A6A6F), // secondaryLabelColor, a little darker to read on grey
+        faint = Color(0xFF8E8E93),
+        border = Color(0xFFDCDCE0),
+        hairline = Color(0xFFE4E4E7), // separatorColor: black at 10%
+        accent = Color(0xFF0064D8), // linkColor
+        accentSoft = Color(0xFFE3EFFF),
+        onAccentSoft = Color(0xFF00408A),
+        accentBorder = Color(0xFFB5D5FF),
+        quoteBg = Color(0xFFF5F5F7),
+        quoteBar = Color(0xFFC7C7CC),
+        focus = Color(0xFF0070E8),
+        button = Color(0xFF0070E8), // controlAccentColor
+        sidebar = Color(0xFFF1F2F6),
+        sidebarSelected = Color(0xFF0064E1), // selectedContentBackgroundColor
+        sidebarSelectedText = Color(0xFFFFFFFF),
+        field = Color(0x14000000),
+        hover = Color(0x0D000000),
+        badge = Color(0xFFD9262D),
+        ok = Color(0xFF1E7E36),
+        okSoft = Color(0xFFE4F7E9),
+        okMark = Color(0xFF34C759), // systemGreen
+        error = Color(0xFFD70015),
+        errorSoft = Color(0xFFFFE9E8),
+        onErrorSoft = Color(0xFFB00012),
+        errorMark = Color(0xFFFF383C), // systemRed
+        warn = Color(0xFFB25000),
+        warnSoft = Color(0xFFFFF1E0),
+        warnText = Color(0xFF6B3A00),
+        codeBg = Color(0xFFEFEFF2),
+        switchOff = Color(0xFFD1D1D6),
+        handle = Color(0xFFC7C7CC),
+        stageNow = Color(0xFF8DBDF7),
+        stageTodo = Color(0xFFE1E1E5),
+        waiting = Color(0xFFAEAEB2), // systemGray2
+        openBg = Color(0xFFF5F5F7),
+        tones = OneTones,
+    )
+
+    /** The Mac window in the dark: the same roles in macOS's dark values. */
+    val MacDark = VsDark.copy(
+        page = Color(0xFF1E1E1E), // windowBackgroundColor
+        surface = Color(0xFF29292B),
+        raised = Color(0x1FFFFFFF),
+        track = Color(0xFF3A3A3D),
+        text = Color(0xFFDFDFE1), // labelColor: white at 85%
+        icon = Color(0xFFDFDFE1),
+        muted = Color(0xFFA1A1A7), // secondaryLabelColor: white at 55%
+        faint = Color(0xFF7C7C82),
+        border = Color(0xFF414145),
+        hairline = Color(0xFF38383B), // separatorColor: white at 10%
+        accent = Color(0xFF4DA3FF), // linkColor
+        accentSoft = Color(0xFF12355C),
+        onAccentSoft = Color(0xFFD5E8FF),
+        accentBorder = Color(0xFF2B5E96),
+        quoteBg = Color(0xFF29292B),
+        quoteBar = Color(0xFF55555A),
+        focus = Color(0xFF0A84FF),
+        button = Color(0xFF0A6FE3), // controlAccentColor
+        sidebar = Color(0xFF29292E),
+        sidebarSelected = Color(0xFF0059D1), // selectedContentBackgroundColor
+        field = Color(0x1FFFFFFF),
+        hover = Color(0x12FFFFFF),
+        badge = Color(0xFFD9302F),
+        ok = Color(0xFF30D158), // systemGreen
+        okSoft = Color(0xFF17381F),
+        error = Color(0xFFFF6A64),
+        errorSoft = Color(0xFF4A1A1B),
+        onErrorSoft = Color(0xFFFFB3AF),
+        errorMark = Color(0xFFFF4245), // systemRed
+        warn = Color(0xFFFF9F0A),
+        onWarn = Color(0xFF1E1E1E),
+        warnSoft = Color(0xFF3D2A0E),
+        warnText = Color(0xFFFFD9A0),
+        codeBg = Color(0xFF323235),
+        switchOff = Color(0xFF55555A),
+        handle = Color(0xFF55555A),
+        stageNow = Color(0xFF1F5C9E),
+        stageTodo = Color(0xFF3F3F43),
+        waiting = Color(0xFF7C7C82),
+        openBg = Color(0xFF29292B),
+        tones = OneTones,
     )
 
     /** The phone's light look: Material 3 Expressive, with the app's own blue. */
@@ -479,6 +597,7 @@ object Palette {
     val scheme: Scheme get() = theme.scheme
 
     val dark get() = scheme.dark
+    val glass get() = if (dark) GlassInk.Dark else GlassInk.Light
     val page get() = scheme.page
     val surface get() = scheme.surface
     val text get() = scheme.text
@@ -531,6 +650,12 @@ object Palette {
     val bar get() = scheme.bar
     val onBar get() = scheme.onBar
     val stop get() = scheme.stop
+    /** What floats over the window: a menu, a sheet, a dialog. */
+    val menu get() = if (Form.desktop && !dark) scheme.page else scheme.surface
+    /** The chosen one of a few, in its grey track. */
+    val thumb get() = if (dark) scheme.switchOff else scheme.page
+    val okMark get() = scheme.okMark ?: scheme.ok
+    val errorMark get() = scheme.errorMark ?: scheme.error
 
     /** The name Shiki knows the matching editor theme by, for source files. */
     val codeTheme: String get() = if (dark) "dark-vs" else "light-plus"
@@ -595,7 +720,7 @@ fun materialColors(s: Scheme): ColorScheme = if (!s.dark) {
         onSurface = s.text,
         surfaceVariant = s.track,
         onSurfaceVariant = s.muted,
-        // Dialogs, sheets and menus: VS Code draws every widget on #252526.
+        // Dialogs, sheets and menus.
         surfaceTint = s.surface,
         surfaceBright = s.surface,
         surfaceDim = s.page,
@@ -617,13 +742,13 @@ fun materialColors(s: Scheme): ColorScheme = if (!s.dark) {
     )
 }
 
-/** Dialogs, menus and fields on a desktop: smaller corners and text than a phone's. */
+/** Dialogs, menus and fields on a desktop, with macOS's corners: a menu's 12, a window's 20. */
 private val DeskShapes = androidx.compose.material3.Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
 )
 private val DeskTypography = androidx.compose.material3.Typography().run {
     copy(

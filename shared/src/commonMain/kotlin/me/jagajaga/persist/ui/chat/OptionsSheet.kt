@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.font.FontWeight
@@ -700,10 +701,11 @@ private fun Choice(
         Row(
             Modifier
                 .fillMaxWidth()
+                .then(if (Form.desktop) Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(8.dp)) else Modifier)
                 .background(if (selected) Palette.accentSoft else Palette.surface)
                 .hoverFill(!selected)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 20.dp, vertical = if (Form.desktop) 5.dp else 11.dp),
+                .padding(horizontal = if (Form.desktop) 12.dp else 20.dp, vertical = if (Form.desktop) 5.dp else 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (selected) "✓" else "", style = Type.body.copy(color = Palette.accent), modifier = Modifier.width(22.dp))

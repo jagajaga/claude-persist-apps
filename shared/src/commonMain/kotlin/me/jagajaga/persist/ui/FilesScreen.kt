@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,10 +92,10 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
         return
     }
 
-    Column(Modifier.fillMaxSize().background(if (Form.desktop) Palette.surface else Palette.page)) {
+    Column(Modifier.fillMaxSize().background(Palette.page)) {
         title()
         Row(
-            (if (Form.desktop) Modifier.fillMaxWidth().background(Palette.surface) else Modifier.fillMaxWidth()).padding(start = if (Form.desktop) 10.dp else 0.dp, end = 12.dp, top = if (Form.desktop) 4.dp else 0.dp, bottom = if (Form.desktop) 4.dp else 0.dp),
+            (if (Form.desktop) Modifier.scrollEdge().fillMaxWidth() else Modifier.fillMaxWidth()).padding(start = if (Form.desktop) 10.dp else 0.dp, end = 12.dp, top = if (Form.desktop) 4.dp else 0.dp, bottom = if (Form.desktop) 4.dp else 0.dp),
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(if (Form.desktop) 6.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -142,16 +143,15 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                 dismissButton = { me.jagajaga.persist.ui.TextButton(onClick = { naming = false }) { Text("Cancel") } },
             )
         }
-        if (Form.desktop) HorizontalDivider(color = Palette.hairline)
         error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(14.dp)) }
         val entries = listing?.entries.orEmpty().let { all -> if (pickFolder != null) all.filter { it.isDir } else all }
-        Box(Modifier.fillMaxSize()) { LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = if (Form.desktop) androidx.compose.foundation.layout.PaddingValues() else androidx.compose.foundation.layout.PaddingValues(start = PHONE_EDGE, end = PHONE_EDGE, bottom = NAV_ROOM)) {
+        Box(Modifier.fillMaxSize()) { LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = if (Form.desktop) androidx.compose.foundation.layout.PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 12.dp) else androidx.compose.foundation.layout.PaddingValues(start = PHONE_EDGE, end = PHONE_EDGE, bottom = NAV_ROOM)) {
             items(entries.size, key = { entries[it].name }) { index ->
                 val entry = entries[index]
                 Row(
-                    (if (Form.desktop) Modifier else Modifier.groupRow(index, entries.size, inset = 46.dp))
+                    (if (Form.desktop) Modifier.clip(RoundedCornerShape(8.dp)).hoverFill() else Modifier.groupRow(index, entries.size, inset = 46.dp))
                         .fillMaxWidth()
-                        .background(Palette.surface)
+                        .then(if (Form.desktop) Modifier else Modifier.background(Palette.surface))
                         .hoverFill()
                         .clickable {
                             if (entry.isDir) {
@@ -165,7 +165,7 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                             }
                         }
                         .heightIn(min = if (Form.desktop) 32.dp else 45.dp)
-                        .padding(start = if (Form.desktop) 16.dp else 14.dp, end = if (Form.desktop) 16.dp else if (entry.isDir) 14.dp else 2.dp, top = 2.dp, bottom = 2.dp),
+                        .padding(start = if (Form.desktop) 10.dp else 14.dp, end = if (Form.desktop) 4.dp else if (entry.isDir) 14.dp else 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -217,7 +217,7 @@ fun TextFileViewer(store: Store, filePath: String, onClose: () -> Unit) {
 
     LaunchedEffect(filePath) { loadNext() }
 
-    Column(Modifier.fillMaxSize().background(Palette.surface)) {
+    Column(Modifier.fillMaxSize().background(if (Form.desktop) Palette.page else Palette.surface)) {
         ViewerBar(onClose) {
             Text(filePath.substringAfterLast('/'), style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             pages.firstOrNull()?.let { Text(bytes(it.size), style = Type.tiny, modifier = Modifier.padding(end = 14.dp)) }

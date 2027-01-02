@@ -3,6 +3,7 @@ package me.jagajaga.persist.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -77,33 +78,34 @@ fun StatsBar(store: Store, chatId: String?, onOpen: () -> Unit) {
     Readings(
         Modifier
             .fillMaxWidth()
-            .background(if (Form.desktop) Palette.sidebar else Palette.page)
+            .then(if (Form.desktop) Modifier else Modifier.background(Palette.page))
             .clickable(onClick = onOpen)
-            .padding(horizontal = if (Form.desktop) 12.dp else 18.dp, vertical = if (Form.desktop) 4.dp else 3.dp),
+            .padding(horizontal = if (Form.desktop) 19.dp else 18.dp, vertical = if (Form.desktop) 9.dp else 3.dp),
     ) {
         Reading("CPU", String.format(Locale.ROOT, "%.0f%%", cpu), cpu / 100)
         Reading("RAM", "${gib(usedMem)}/${gib(s.memory.totalBytes)}G", memFrac)
         s.network?.let { n -> Reading("", "↓${rate(n.rxBytesPerSec)} ↑${rate(n.txBytesPerSec)}", 0.0) }
         limit?.let { (window, pct) ->
-            if (Form.desktop) Reading("✦", "$window ${pct.toInt()}%", pct / 100) else Reading(window, "${pct.toInt()}%", pct / 100)
+            Reading(window, "${pct.toInt()}%", pct / 100)
         }
-        s.tokens?.rateFor(chatId)?.let { Reading(if (Form.desktop) "↯" else "", "${compactCount(it)}/min", 0.0) }
-        Reading("load", String.format(Locale.ROOT, "%.1f", s.load.firstOrNull() ?: 0.0), loadFrac)
+        s.tokens?.rateFor(chatId)?.let { Reading(if (Form.desktop) "Tokens" else "", "${compactCount(it)}/min", 0.0) }
+        Reading(if (Form.desktop) "Load" else "load", String.format(Locale.ROOT, "%.1f", s.load.firstOrNull() ?: 0.0), loadFrac)
         if (s.swap.totalBytes > 0 && s.swap.totalBytes - s.swap.freeBytes > 0) {
             val used = s.swap.totalBytes - s.swap.freeBytes
-            Reading("swap", "${gib(used)} GB", used.toDouble() / s.swap.totalBytes)
+            Reading(if (Form.desktop) "Swap" else "swap", "${gib(used)} GB", used.toDouble() / s.swap.totalBytes)
         }
     }
 }
 
 /**
- * On a wide window, together. On a phone, spread across the whole width, first
+ * At the foot of a sidebar, on as many lines as it takes. On a phone, spread across the whole width, first
  * reading at the left edge, last at the right; with large text the last ones
  * are left out rather than run into each other.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Readings(modifier: Modifier, content: @Composable () -> Unit) {
-    if (Form.desktop) return Row(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+    if (Form.desktop) return FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
     Layout(content, modifier) { readings, constraints ->
         val all = readings.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
         val gap = 5.dp.roundToPx()
@@ -125,7 +127,7 @@ private fun Reading(label: String, value: String, fraction: Double) {
         else -> Palette.muted
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (label.isNotEmpty()) Text("$label ", style = Type.tiny.copy(fontSize = 11.sp, color = Palette.faint), maxLines = 1, softWrap = false)
+        if (label.isNotEmpty()) Text("$label ", style = Type.tiny.copy(fontSize = 11.sp, color = if (Form.desktop) Palette.muted else Palette.faint), maxLines = 1, softWrap = false)
         Text(value, style = Type.tiny.copy(fontSize = 11.sp, color = if (color == Palette.muted) Palette.text else color), maxLines = 1, softWrap = false)
     }
 }

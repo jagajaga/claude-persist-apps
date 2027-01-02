@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.jagajaga.persist.data.SessionLog
@@ -55,9 +56,10 @@ fun ChatMoment(store: Store, sessionId: String, moment: Moment, onLatest: () -> 
             }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else failed = true }
     }
-    Column(modifier) {
+    val insets = me.jagajaga.persist.ui.LocalPaneInsets.current
+    Column(modifier.padding(top = insets.calculateTopPadding() + if (me.jagajaga.persist.ui.Form.desktop) 6.dp else 0.dp)) {
         Row(
-            (if (me.jagajaga.persist.ui.Form.desktop) Modifier.fillMaxWidth() else Modifier.padding(horizontal = me.jagajaga.persist.ui.PHONE_EDGE).fillMaxWidth().clip(me.jagajaga.persist.ui.Form.card)).background(Palette.accentSoft).padding(start = 14.dp),
+            (if (me.jagajaga.persist.ui.Form.desktop) Modifier.align(Alignment.CenterHorizontally).padding(horizontal = me.jagajaga.persist.ui.Form.edge).widthIn(max = me.jagajaga.persist.ui.Form.readingWidth).fillMaxWidth().clip(me.jagajaga.persist.ui.Form.card) else Modifier.padding(horizontal = me.jagajaga.persist.ui.PHONE_EDGE).fillMaxWidth().clip(me.jagajaga.persist.ui.Form.card)).background(Palette.accentSoft).padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Chat at ${moment(moment.at)}", style = Type.small.copy(color = Palette.text), modifier = Modifier.weight(1f))
@@ -74,9 +76,9 @@ fun ChatMoment(store: Store, sessionId: String, moment: Moment, onLatest: () -> 
             shown.isEmpty() -> Message("This part of the chat is no longer available.")
             else -> LazyColumn(
                 state = list,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = if (me.jagajaga.persist.ui.Form.desktop) Arrangement.spacedBy(10.dp) else threadGap(),
+                modifier = Modifier.weight(1f).widthIn(max = me.jagajaga.persist.ui.Form.readingWidth + me.jagajaga.persist.ui.Form.edge * 2).fillMaxWidth().align(Alignment.CenterHorizontally),
+                contentPadding = PaddingValues(start = me.jagajaga.persist.ui.Form.edge, end = me.jagajaga.persist.ui.Form.edge, top = 10.dp, bottom = insets.calculateBottomPadding() + 10.dp),
+                verticalArrangement = threadGap(),
             ) {
                 threadItems(shown) { item, joined -> ThreadItemView(item, joined, onPermission = { _, _ -> }, onAnswers = { _, _ -> }) }
             }

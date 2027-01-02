@@ -135,7 +135,7 @@ class SwipeTest {
     }
 
     /** Three long chats ending in pictures; the middle one is at work. The server takes its time, as a real one. */
-    private object Chats : Dispatcher() {
+    internal object Chats : Dispatcher() {
         private val png = ByteArrayOutputStream().also { javax.imageio.ImageIO.write(BufferedImage(600, 400, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray()
 
         override fun dispatch(request: RecordedRequest): MockResponse {

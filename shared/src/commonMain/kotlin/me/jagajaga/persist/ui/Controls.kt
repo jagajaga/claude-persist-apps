@@ -58,12 +58,12 @@ import me.jagajaga.persist.platform.LocalContainer
 
 /*
  * The app's buttons, menus and sheets. On a phone each is exactly Material's;
- * on a desktop it is the size a mouse wants, square-cornered, and a sheet is a
- * window in the middle instead of a panel from below. Every screen uses these
+ * on a desktop it is macOS's: a small capsule, filled rather than outlined, and
+ * a sheet is a window in the middle instead of a panel from below. Every screen uses these
  * and never Material's own (ControlsGuardTest), so no screen is left behind.
  */
 
-private val DeskShape = RoundedCornerShape(6.dp)
+private val DeskShape = CircleShape
 private val DeskButtonPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp)
 private val DeskTextPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
 private fun Modifier.deskButton() = if (Form.desktop) heightIn(min = 30.dp) else this
@@ -98,7 +98,9 @@ fun OutlinedButton(
 ) = androidx.compose.material3.OutlinedButton(
     onClick, modifier.deskButton(), enabled,
     shape = if (Form.desktop) DeskShape else shape,
-    border = border,
+    // A Mac's ordinary button is a grey fill; the one prominent action is a filled [Button].
+    colors = if (Form.desktop) ButtonDefaults.outlinedButtonColors(containerColor = Palette.raised, contentColor = Palette.text, disabledContainerColor = Palette.raised) else ButtonDefaults.outlinedButtonColors(),
+    border = if (Form.desktop) null else border,
     contentPadding = if (Form.desktop) DeskButtonPadding else contentPadding,
     content = content,
 )
@@ -116,7 +118,7 @@ fun TextButton(
     content = content,
 )
 
-/** An icon to press: 48 dp for a finger; for a mouse a 28 dp square that lights up under it. */
+/** An icon to press: 48 dp for a finger; for a mouse a 28 dp circle that lights up under it. */
 @Composable
 fun IconButton(
     onClick: () -> Unit,
@@ -137,7 +139,9 @@ fun IconButton(
 fun DropdownMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
     androidx.compose.material3.DropdownMenu(
         expanded, onDismissRequest, modifier,
-        border = if (Form.desktop) BorderStroke(1.dp, Palette.border) else null,
+        shape = if (Form.desktop) RoundedCornerShape(12.dp) else androidx.compose.material3.MenuDefaults.shape,
+        containerColor = if (Form.desktop) Palette.menu else androidx.compose.material3.MenuDefaults.containerColor,
+        border = if (Form.desktop) BorderStroke(0.5.dp, Palette.border) else null,
         content = content,
     )
 
@@ -150,7 +154,7 @@ fun DropdownMenuItem(
 ) {
     if (!Form.desktop) return androidx.compose.material3.DropdownMenuItem(text, onClick, modifier, trailingIcon = trailingIcon)
     Row(
-        modifier.padding(horizontal = 5.dp).clip(RoundedCornerShape(4.dp)).hoverFill().clickable(onClick = onClick)
+        modifier.padding(horizontal = 5.dp).clip(RoundedCornerShape(7.dp)).hoverFill().clickable(onClick = onClick)
             .widthIn(min = 170.dp, max = 460.dp).fillMaxWidth().heightIn(min = 27.dp).padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -184,10 +188,10 @@ fun Sheet(onDismissRequest: () -> Unit, full: Boolean = false, content: @Composa
                 .widthIn(max = SHEET_WIDTH)
                 .fillMaxWidth()
                 .heightIn(max = SHEET_HEIGHT)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Palette.surface)
-                .border(1.dp, Palette.border, RoundedCornerShape(12.dp))
-                .padding(top = 12.dp),
+                .clip(RoundedCornerShape(20.dp))
+                .background(Palette.menu)
+                .border(0.5.dp, Palette.border, RoundedCornerShape(20.dp))
+                .padding(top = 14.dp),
             content = content,
         )
     }
@@ -224,7 +228,7 @@ fun Switch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     }
     Box(
         Modifier.size(34.dp, 20.dp).clip(CircleShape)
-            .background(if (checked) Palette.button else Palette.waiting)
+            .background(if (checked) Palette.button else Palette.switchOff)
             .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(2.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
@@ -233,31 +237,24 @@ fun Switch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
 
 /**
  * One of a few short choices side by side, the chosen one filled. 40 dp tall
- * for a finger, 26 for a mouse; each choice is a radio button to a screen reader.
+ * for a finger, 28 for a mouse; each choice is a radio button to a screen reader.
  */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     if (!Form.desktop) return ConnectedChoice(options, selected, onSelect, modifier)
-    val shape = Form.pill
-    Row(modifier.height(IntrinsicSize.Min).clip(shape).background(Palette.surface).border(1.dp, Palette.border, shape).selectableGroup()) {
+    Row(modifier.clip(CircleShape).background(Palette.raised).padding(2.dp).selectableGroup()) {
         options.forEachIndexed { i, label ->
-            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.border))
             val on = i == selected
             Box(
                 Modifier
-                    .background(if (on) Palette.button else androidx.compose.ui.graphics.Color.Transparent)
-                    .hoverFill(!on)
+                    .then(if (on) Modifier.shadow(1.dp, CircleShape).background(Palette.thumb, CircleShape) else Modifier.clip(CircleShape).hoverFill())
                     .selectable(on, role = Role.RadioButton) { onSelect(i) }
-                    .heightIn(min = 26.dp)
+                    .heightIn(min = 24.dp)
                     .widthIn(min = 44.dp)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    label,
-                    style = Type.small.copy(color = if (on) Palette.onButton else Palette.text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
-                    maxLines = 1,
-                )
+                Text(label, style = Type.small.copy(color = Palette.text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1)
             }
         }
     }
