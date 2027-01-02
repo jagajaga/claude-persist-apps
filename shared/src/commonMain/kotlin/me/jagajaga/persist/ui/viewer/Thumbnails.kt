@@ -56,6 +56,7 @@ fun MediaPreview(target: String, maxHeight: Dp = 240.dp, hideOnFailure: Boolean 
     val c = me.jagajaga.persist.platform.LocalContainer.current
     val uri = LocalUriHandler.current
     val gallery = LocalGallery.current
+    val resized = LocalPictureResized.current
     val web = target.startsWith("http://") || target.startsWith("https://")
     val video = Links.kind(target.substringBefore('?')) == FileKind.Video
     // Our own server gets the login; any other site never sees it.
@@ -76,7 +77,8 @@ fun MediaPreview(target: String, maxHeight: Dp = 240.dp, hideOnFailure: Boolean 
             }
         }.onSuccess { b ->
             if (b == null) failed = true else { Thumbs.cache.put(target, b); bitmap = b }
-        }.onFailure { failed = true }
+            resized()
+        }.onFailure { failed = true; resized() }
     }
     val b = bitmap
     if (b == null && failed && hideOnFailure) return
@@ -135,6 +137,9 @@ private fun thumbSide(target: Int) = target * 2 - 1
 
 /** The pictures and videos of the chat on screen, for the viewer to swipe through. */
 val LocalGallery = androidx.compose.runtime.staticCompositionLocalOf { emptyList<String>() }
+
+/** Told when a preview takes its real size, or goes: a list at its end has to stay there. */
+val LocalPictureResized = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
 
 /** Handed from the tapped preview to the viewer it opens. */
 object Gallery {

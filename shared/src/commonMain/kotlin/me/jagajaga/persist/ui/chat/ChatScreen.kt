@@ -130,6 +130,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.jagajaga.persist.data.BoardWords
@@ -224,18 +225,6 @@ internal fun SessionComposer(
         var optionsOpen by remember { mutableStateOf(false) }
         var mcpOpen by remember(sessionId) { mutableStateOf(false) }
         var compactAsk by remember { mutableStateOf(false) }
-        if (!Form.desktop && !tasks && session?.working == true) {
-            val board by store.boards.board(sessionId).collectAsState()
-            val agents = allAgents[sessionId].orEmpty()
-            val tool = remember(events) { ThreadModel.toolNow(events) }
-            val asks = remember(events) { ThreadModel.asksYou(events) }
-            val step = if (asks) "Waiting for your answer" else BoardWords.step(board) ?: when {
-                session.running -> tool?.let(BoardWords::doing) ?: "Thinking"
-                agents.size == 1 -> "1 agent working"
-                else -> "${agents.size} agents working"
-            }
-            NowBar(store, session, step, ThreadModel.turnStart(events).takeIf { session.running }, agents)
-        }
         // One composer, following the chat in view; each chat keeps its own draft.
         key(sessionId) { Composer(
             session,
@@ -277,12 +266,40 @@ internal fun SessionComposer(
         }
 }
 
+/**
+ * What a chat at work is doing, under its conversation on a phone. It slides
+ * with the chat: above the composer it came and went as a swipe ended, and
+ * moved everything on screen by its own height.
+ */
+@Composable
+internal fun NowLine(store: Store, sessionId: String, moving: Boolean) {
+    val sessions by store.sessions.collectAsState()
+    val session = sessions.firstOrNull { it.id == sessionId }
+    if (Form.desktop || session?.working != true) return
+    val events by store.events(sessionId).collectAsState()
+    val allAgents by store.agents.collectAsState()
+    val board by store.boards.board(sessionId).collectAsState()
+    val agents = allAgents[sessionId].orEmpty()
+    val tool = remember(events) { ThreadModel.toolNow(events) }
+    val asks = remember(events) { ThreadModel.asksYou(events) }
+    val step = if (asks) "Waiting for your answer" else BoardWords.step(board) ?: when {
+        session.running -> tool?.let(BoardWords::doing) ?: "Thinking"
+        agents.size == 1 -> "1 agent working"
+        else -> "${agents.size} agents working"
+    }
+    NowBar(store, session, step, ThreadModel.turnStart(events).takeIf { session.running }, agents, moving)
+}
+
 /** One chat's conversation: the part a sideways swipe moves. */
 @Composable
-fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
+fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier, /** False while it only waits beside the one you look at. */ inView: Boolean = true) {
     // Opened: its notifications have done their job.
     val c = me.jagajaga.persist.platform.LocalContainer.current
-    LaunchedEffect(sessionId) { me.jagajaga.persist.notify.Notices.clearChat(c, sessionId) }
+    LaunchedEffect(sessionId, inView) { if (inView) me.jagajaga.persist.notify.Notices.clearChat(c, sessionId) }
+    DisposableEffect(sessionId, inView) {
+        if (inView) store.lookAt(sessionId)
+        onDispose { if (inView) store.lookAway(sessionId) }
+    }
     DisposableEffect(sessionId) {
         store.openChat(sessionId)
         onDispose { store.closeChat(sessionId) }
@@ -333,26 +350,33 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
             listState.scrollToItem(items.size + 3)
             listState.scrollBy(100_000f)
         }
-        LaunchedEffect(sessionId, items.isNotEmpty()) {
-            if (landed || items.isEmpty()) return@LaunchedEffect
-            val at = remembered?.key?.let { key -> items.indexOfFirst { it.key == key } }?.takeIf { it >= 0 }
-            if (!pinned && at != null) listState.scrollToItem(at + headerRows, remembered!!.offset) else toBottom()
-            landed = true
+        // Asked for before the list is measured, so what is drawn is already in
+        // its place: scrolling there afterwards showed a frame of it elsewhere.
+        val rows = headerRows + items.size + listOf(thinkingLive, streaming.isNotBlank(), Form.desktop && session?.running == true).count { it }
+        fun endAtOnce() = listState.requestScrollToItem(rows - 1, PAST_THE_END)
+        var resized by remember(sessionId) { mutableStateOf(0) }
+        val size = listOf(items.size, streaming.length, thinking.length, session?.running, resized)
+        val followed = remember(sessionId) { arrayOf<Any?>(null) }
+        androidx.compose.runtime.SideEffect {
+            if (items.isEmpty() || followed[0] == size) return@SideEffect
+            followed[0] = size
+            if (!landed) {
+                val at = remembered?.key?.let { key -> items.indexOfFirst { it.key == key } }?.takeIf { it >= 0 }
+                if (!pinned && at != null) listState.requestScrollToItem(at + headerRows, remembered!!.offset) else endAtOnce()
+                landed = true
+            } else if (pinned && !listState.isScrollInProgress) endAtOnce()
         }
         LaunchedEffect(listState) {
-            snapshotFlow { listState.isScrollInProgress }.collect { moving ->
+            // Only the end of a scroll says where you stopped, not that there was none yet.
+            snapshotFlow { listState.isScrollInProgress }.drop(1).collect { moving ->
                 if (!moving && landed) pinned = !listState.canScrollForward
             }
         }
         DisposableEffect(sessionId) {
             onDispose {
-                val first = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key is String && (it.key as String).startsWith("e") }
+                val first = listState.layoutInfo.visibleItemsInfo.firstOrNull { row -> (row.key as? String)?.let { it.startsWith("e") && it != "earlier" } == true }
                 ScrollMemory.put(sessionId, ScrollMemory.Place(pinned, first?.key as? String, first?.let { -it.offset } ?: 0))
             }
-        }
-        // Follow the conversation while pinned to the bottom.
-        LaunchedEffect(items.size, streaming.length, thinking.length, session?.running) {
-            if (landed && pinned) toBottom()
         }
         // The keyboard opening or closing resizes the list from below. At the
         // bottom, stay at the bottom: the newest line, the working row with its
@@ -382,7 +406,7 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
         // Every picture and video here: a tapped preview opens the viewer on it, swiping through the rest.
         val media = remember(items) { ThreadModel.media(items) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-        androidx.compose.runtime.CompositionLocalProvider(me.jagajaga.persist.ui.viewer.LocalGallery provides media) {
+        androidx.compose.runtime.CompositionLocalProvider(me.jagajaga.persist.ui.viewer.LocalGallery provides media, me.jagajaga.persist.ui.viewer.LocalPictureResized provides { resized++ }) {
         ReadingColumn(Modifier.fillMaxSize(), listState) { side ->
         LazyColumn(
             state = listState,
@@ -467,6 +491,9 @@ data class Joined(val before: Boolean, val after: Boolean) {
             if (Form.desktop) Alone else Joined(same(before, item), same(item, after))
     }
 }
+
+/** Farther than any row is tall: a list asked to start there stops at its end. */
+private const val PAST_THE_END = 1_000_000
 
 private val THREAD_GAP = 10.dp
 
@@ -1514,7 +1541,7 @@ private fun WorkingRow(startedAt: Long?, onStop: () -> Unit) {
  * it; otherwise Stop is at the top of the chat, and a wave flows here instead.
  */
 @Composable
-private fun NowBar(store: Store, session: SessionInfo, step: String, startedAt: Long?, agents: List<me.jagajaga.persist.data.ActiveAgent>) {
+private fun NowBar(store: Store, session: SessionInfo, step: String, startedAt: Long?, agents: List<me.jagajaga.persist.data.ActiveAgent>, moving: Boolean) {
     val scope = rememberCoroutineScope()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
@@ -1530,7 +1557,7 @@ private fun NowBar(store: Store, session: SessionInfo, step: String, startedAt: 
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("Working", style = Type.small.copy(color = ink, fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
-                if (!dark) me.jagajaga.persist.ui.WaveLine(null, Modifier.weight(1f), moving = true)
+                if (!dark) me.jagajaga.persist.ui.WaveLine(null, Modifier.weight(1f), moving = moving)
             }
             Text(step, style = Type.tiny.copy(color = if (dark) ink.copy(alpha = 0.75f) else Palette.muted, lineHeight = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

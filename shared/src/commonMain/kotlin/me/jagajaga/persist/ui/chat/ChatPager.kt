@@ -1,5 +1,6 @@
 package me.jagajaga.persist.ui.chat
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.pager.HorizontalPager
@@ -158,7 +159,9 @@ fun ChatPager(
         HorizontalPager(
             state = pager,
             key = { ids[it] },
-            beyondViewportPageCount = 0,
+            // On a phone the chats either side are ready before the finger moves: what slides in is
+            // already filled, its pictures too, and stands where it will stay.
+            beyondViewportPageCount = if (Form.desktop) 0 else 1,
             // A sideways flick of the trackpad is for code and tables, not for changing chat.
             userScrollEnabled = !Form.desktop,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -184,8 +187,12 @@ fun ChatPager(
                         Modifier.fillMaxSize(),
                     ) { modifier -> BoardScreen(store, id, onAsk = { ask = it }, onShowInChat = showInChat, onOpenAgent = { agentOpen = agentOpen + (id to it) }, modifier = modifier) }
                 }
-                moment != null -> ChatMoment(store, id, moment, onLatest = { moments = moments - id }, Modifier.fillMaxSize())
-                else -> ChatThread(store, id, Modifier.fillMaxSize())
+                else -> Column(Modifier.fillMaxSize()) {
+                    val inView = id == current
+                    val there = Modifier.weight(1f).fillMaxWidth()
+                    if (moment != null) ChatMoment(store, id, moment, onLatest = { moments = moments - id }, there) else ChatThread(store, id, there, inView)
+                    NowLine(store, id, moving = inView || pager.isScrollInProgress)
+                }
             }
         }
     }
