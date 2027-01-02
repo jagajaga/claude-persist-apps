@@ -71,6 +71,11 @@ class Settings(private val prefs: Prefs) {
         get() = prefs.getString("theme", null) ?: me.jagajaga.persist.ui.ThemeChoice.Light.id
         set(value) = prefs.putString("theme", value)
 
+    /** How a phone's screens are shaped: a [me.jagajaga.persist.ui.Look] id. */
+    var look: String
+        get() = prefs.getString("look", null) ?: me.jagajaga.persist.ui.Look.Expressive.id
+        set(value) = prefs.putString("look", value)
+
     /** This phone's Firebase token, once Google has given one. */
     var pushToken: String?
         get() = prefs.getString("pushToken", null)

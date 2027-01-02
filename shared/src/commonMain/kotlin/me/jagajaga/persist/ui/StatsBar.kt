@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -73,27 +74,45 @@ fun StatsBar(store: Store, chatId: String?, onOpen: () -> Unit) {
     val memFrac = if (s.memory.totalBytes > 0) usedMem.toDouble() / s.memory.totalBytes else 0.0
     val cpu = s.cpuPercent ?: 0.0
     val loadFrac = if (s.cores > 0) (s.load.firstOrNull() ?: 0.0) / s.cores else 0.0
-    Row(
+    Readings(
         Modifier
             .fillMaxWidth()
             .background(if (Form.desktop) Palette.sidebar else Palette.page)
             .clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = if (Form.desktop) 4.dp else 2.dp),
-        // Spread across the whole width, first reading at the left edge, last at the right; on a wide window, together.
-        horizontalArrangement = if (Form.desktop) Arrangement.spacedBy(18.dp) else Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = if (Form.desktop) 12.dp else 18.dp, vertical = if (Form.desktop) 4.dp else 3.dp),
     ) {
         Reading("CPU", String.format(Locale.ROOT, "%.0f%%", cpu), cpu / 100)
         Reading("RAM", "${gib(usedMem)}/${gib(s.memory.totalBytes)}G", memFrac)
         s.network?.let { n -> Reading("", "↓${rate(n.rxBytesPerSec)} ↑${rate(n.txBytesPerSec)}", 0.0) }
         limit?.let { (window, pct) ->
-            Reading("✦", "$window ${pct.toInt()}%", pct / 100)
+            if (Form.desktop) Reading("✦", "$window ${pct.toInt()}%", pct / 100) else Reading(window, "${pct.toInt()}%", pct / 100)
         }
-        s.tokens?.rateFor(chatId)?.let { Reading("↯", "${compactCount(it)}/min", 0.0) }
+        s.tokens?.rateFor(chatId)?.let { Reading(if (Form.desktop) "↯" else "", "${compactCount(it)}/min", 0.0) }
         Reading("load", String.format(Locale.ROOT, "%.1f", s.load.firstOrNull() ?: 0.0), loadFrac)
         if (s.swap.totalBytes > 0 && s.swap.totalBytes - s.swap.freeBytes > 0) {
             val used = s.swap.totalBytes - s.swap.freeBytes
             Reading("swap", "${gib(used)} GB", used.toDouble() / s.swap.totalBytes)
+        }
+    }
+}
+
+/**
+ * On a wide window, together. On a phone, spread across the whole width, first
+ * reading at the left edge, last at the right; with large text the last ones
+ * are left out rather than run into each other.
+ */
+@Composable
+private fun Readings(modifier: Modifier, content: @Composable () -> Unit) {
+    if (Form.desktop) return Row(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+    Layout(content, modifier) { readings, constraints ->
+        val all = readings.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val gap = 5.dp.roundToPx()
+        var shown = all
+        while (shown.size > 1 && shown.sumOf { it.width } + gap * (shown.size - 1) > constraints.maxWidth) shown = shown.dropLast(1)
+        val between = if (shown.size > 1) (constraints.maxWidth - shown.sumOf { it.width }).toFloat() / (shown.size - 1) else 0f
+        layout(constraints.maxWidth, shown.maxOfOrNull { it.height } ?: 0) {
+            var x = 0f
+            shown.forEach { it.placeRelative(x.toInt(), 0); x += it.width + between }
         }
     }
 }

@@ -139,6 +139,27 @@ class Store(
         if (feedWanted) runCatching { subscribeFeed() }
     }
 
+    private val _heads = MutableStateFlow<Map<String, ChatHead>>(emptyMap())
+    /** A line from the board of each chat that has one worth showing in the list. */
+    val heads: StateFlow<Map<String, ChatHead>> = _heads
+
+    /** False when the server is too old to say, and there is no point in asking it again. */
+    suspend fun refreshHeads(): Boolean = try {
+        val list = json.decodeFromJsonElement(ListSerializer(ChatHead.serializer()), gw.request("chatHeads", waitForConnectionMs = 10_000)!!)
+        _heads.value = list.associateBy { it.sessionId }
+        true
+    } catch (e: me.jagajaga.persist.net.GatewayException) {
+        !e.message.orEmpty().contains("unknown op", ignoreCase = true)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        true
+    }
+
+    /** The version of Claude Persist on the server; null when it does not say. */
+    suspend fun serverVersion(): String? =
+        runCatching { (gw.request("hello", waitForConnectionMs = 10_000) as? JsonObject)?.get("version")?.jsonPrimitive?.contentOrNull }.getOrNull()
+
     suspend fun refreshSessions() {
         val result = gw.request("listSessions") ?: return
         val list = json.decodeFromJsonElement(ListSerializer(SessionInfo.serializer()), result)

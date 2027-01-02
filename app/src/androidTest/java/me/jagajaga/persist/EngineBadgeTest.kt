@@ -1,30 +1,37 @@
 package me.jagajaga.persist
 
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.test.platform.app.InstrumentationRegistry
 import me.jagajaga.persist.data.SessionInfo
-import me.jagajaga.persist.platform.LocalContainer
-import me.jagajaga.persist.ui.ChatListScreen
+import me.jagajaga.persist.ui.ChatRow
+import me.jagajaga.persist.ui.Form
+import me.jagajaga.persist.ui.Look
 import me.jagajaga.persist.ui.PersistTheme
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 
 class EngineBadgeTest {
     @get:Rule val compose = createComposeRule()
+    @After fun reset() { Form.look = Look.Expressive }
 
-    @Test fun longTitlesLeaveRoomForEveryEngineBadge() {
-        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+    @Test fun longTitlesLeaveRoomForEveryEngineBadgeInBothLooks() {
         val labels = listOf("Claude", "Codex", "Gemini")
-        val sessions = labels.mapIndexed { index, label ->
-            SessionInfo("chat-$index", "Release $index review and deployment checklist for the next update", "/", engine = label.lowercase())
-        }
         compose.setContent {
-            CompositionLocalProvider(LocalContainer provides ctx.container) {
-                PersistTheme { ChatListScreen(sessions, onOpen = {}, onNew = {}) }
+            PersistTheme {
+                Column {
+                    for ((index, label) in labels.withIndex()) ChatRow(
+                        SessionInfo("chat-$index", "Release $index review and deployment checklist for the next update", "/", engine = label.lowercase()),
+                        detail = "release", progress = null, unread = false, onMenu = {}, modifier = Modifier,
+                    ) {}
+                }
             }
         }
-        labels.forEach { compose.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed() }
+        for (look in Look.entries) {
+            compose.runOnIdle { Form.look = look }
+            labels.forEach { compose.onNodeWithContentDescription(it, useUnmergedTree = true).assertIsDisplayed() }
+        }
     }
 }

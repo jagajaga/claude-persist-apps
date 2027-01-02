@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontWeight
 import me.jagajaga.persist.Container
 import me.jagajaga.persist.data.OutgoingFile
 import me.jagajaga.persist.data.OutgoingImage
@@ -36,6 +38,12 @@ class AndroidPlatform(context: Context) : Platform {
     override val cacheDir: File get() = app.cacheDir
     override val desk: me.jagajaga.persist.platform.Desk? = null
     override val enterSends: Boolean = false
+    override val font = androidx.compose.ui.text.font.FontFamily(
+        Font(me.jagajaga.persist.R.font.google_sans_flex_regular, FontWeight.Normal),
+        Font(me.jagajaga.persist.R.font.google_sans_flex_medium, FontWeight.Medium),
+        Font(me.jagajaga.persist.R.font.google_sans_flex_semibold, FontWeight.SemiBold),
+        Font(me.jagajaga.persist.R.font.google_sans_flex_bold, FontWeight.Bold),
+    )
     override val notices: NoticeDisplay = AndroidNotices(app)
 
     override fun toast(text: String, long: Boolean) =

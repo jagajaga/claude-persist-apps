@@ -3,12 +3,15 @@ package me.jagajaga.persist.ui
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeTest {
-    @After fun reset() { Palette.theme = ThemeChoice.Light }
+    private val wasDesktop = Form.desktop
+    @Before fun desktop() { Form.desktop = true; Form.look = Look.Expressive }
+    @After fun reset() { Palette.theme = ThemeChoice.Light; Form.desktop = wasDesktop; Form.look = Look.Expressive }
 
     @Test
     fun `a stored id comes back as its theme, and nothing or nonsense is Light`() {
@@ -18,6 +21,28 @@ class ThemeTest {
         // The ids are what Settings has stored on phones: renaming one would reset everyone's choice.
         assertEquals(listOf("light", "vs-dark"), ThemeChoice.entries.map { it.id })
         assertEquals("Dark (Visual Studio)", ThemeChoice.VsDark.label)
+        Form.desktop = false
+        assertEquals("Dark", ThemeChoice.VsDark.label)
+    }
+
+    @Test
+    fun `a stored id comes back as its look, and nothing or nonsense is the first`() {
+        for (look in Look.entries) assertEquals(look, Look.of(look.id))
+        assertEquals(Look.Expressive, Look.of(null))
+        assertEquals(Look.Expressive, Look.of("cupertino"))
+        assertEquals(listOf("expressive", "one-ui"), Look.entries.map { it.id })
+    }
+
+    @Test
+    fun `each look of the phone has its own light and dark, and a desktop window neither`() {
+        fun pages() = ThemeChoice.entries.map { Palette.theme = it; Palette.page }
+        Form.desktop = false
+        assertEquals(listOf(Schemes.PhoneLight.page, Schemes.PhoneDark.page), pages())
+        Form.look = Look.OneUi
+        assertEquals(listOf(Schemes.OneLight.page, Schemes.OneDark.page), pages())
+        Form.desktop = true
+        assertEquals(listOf(Schemes.Light.page, Schemes.VsDark.page), pages())
+        assertTrue("One UI is the phone's alone", !Form.oneUi)
     }
 
     @Test
@@ -66,11 +91,30 @@ class ThemeTest {
         return (hi + 0.05f) / (lo + 0.05f)
     }
 
+    private val schemes = mapOf(
+        "desktop light" to Schemes.Light, "desktop dark" to Schemes.VsDark, "expressive light" to Schemes.PhoneLight,
+        "expressive dark" to Schemes.PhoneDark, "one ui light" to Schemes.OneLight, "one ui dark" to Schemes.OneDark,
+    )
+
+    /** What only the phone draws. */
+    @Test
+    fun `text reads on the phone's own surfaces`() {
+        for ((name, s) in schemes.filterKeys { !it.startsWith("desktop") }) {
+            assertTrue("$name text on raised", contrast(s.text, s.raised) >= 7f)
+            assertTrue("$name muted on raised", contrast(s.muted, s.raised) >= 4.5f)
+            assertTrue("$name onAccentSoft", contrast(s.onAccentSoft, s.accentSoft) >= 4.5f)
+            assertTrue("$name onErrorSoft", contrast(s.onErrorSoft, s.errorSoft) >= 4.5f)
+            assertTrue("$name bar", contrast(s.onBar, s.bar) >= 7f)
+            assertTrue("$name stop", contrast(s.onBar, s.stop) >= 3f)
+            // On its card in Expressive; One UI writes on neither, and its icon is a mark of its own shape.
+            if (name.startsWith("expressive")) for (t in s.tones.all + s.tones.sand) assertTrue("$name tone $t", contrast(t.on, t.bg) >= 4.5f && contrast(t.on, t.deep) >= 4.5f)
+        }
+    }
+
     /** What has to read, on what it sits on; WCAG AA is 4.5 for text, 3 for marks and large text. */
     @Test
-    fun `text reads on everything it is drawn on, in both themes`() {
-        for (s in listOf(Schemes.Light, Schemes.VsDark)) {
-            val name = if (s.dark) "dark" else "light"
+    fun `text reads on everything it is drawn on, in every scheme`() {
+        for ((name, s) in schemes) {
             for (bg in listOf(s.page, s.surface, s.codeBg)) {
                 assertTrue("$name text", contrast(s.text, bg) >= 7f)
                 assertTrue("$name muted", contrast(s.muted, bg) >= 4.5f)

@@ -1,5 +1,10 @@
 package me.jagajaga.persist.ui.chat
 
+import me.jagajaga.persist.ui.joinedInk
+import me.jagajaga.persist.ui.joinedChoice
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.filled.Add
@@ -11,7 +16,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -54,11 +58,22 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
+import me.jagajaga.persist.ui.PHONE_EDGE
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
@@ -180,7 +195,7 @@ fun ChatFrame(
             ChatTabs(strip, sessionId, onSelect, onCloseTab, onMoveTab, onNew = { c.commands.tryEmit(me.jagajaga.persist.AppCommand.NewChat) })
             ChatBar(session, tasks, decisions, onView, onStop, onMove = { onMove(sessionId) })
         } else {
-            TopBar(session, tasks, decisions, onView, onBack, onStop, onClose = { onCloseTab(sessionId) }, onMove = { onMove(sessionId) })
+            TopBar(session, tasks, decisions, onView, onBack, onStop, onMove = { onMove(sessionId) })
             if (strip.isNotEmpty()) ChatStrip(strip, sessionId, onSelect, onCloseTab)
         }
         banner()
@@ -208,6 +223,7 @@ internal fun SessionComposer(
         var optionsOpen by remember { mutableStateOf(false) }
         var mcpOpen by remember(sessionId) { mutableStateOf(false) }
         var compactAsk by remember { mutableStateOf(false) }
+        if (Form.oneUi && !tasks && session?.working == true) NowBar(store, session, ThreadModel.turnStart(events).takeIf { session.running }, allAgents[sessionId].orEmpty())
         // One composer, following the chat in view; each chat keeps its own draft.
         key(sessionId) { Composer(
             session,
@@ -349,25 +365,28 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
         val prompts = remember(items) { ThreadModel.prompts(items) }
         val firstVisible by remember { derivedStateOf { listState.firstVisibleItemIndex - headerRows } }
         val reading = prompts.firstOrNull { it.first <= firstVisible }?.second ?: prompts.lastOrNull()?.second
-        if (reading != null) PromptBar(reading, prompts) { index -> pinned = false; scope.launch { listState.animateScrollToItem(index + headerRows) } }
+        val jump: (Int) -> Unit = { index -> pinned = false; scope.launch { listState.animateScrollToItem(index + headerRows) } }
+        if (reading != null && Form.desktop) PromptBar(reading, prompts, onJump = jump)
         // Every picture and video here: a tapped preview opens the viewer on it, swiping through the rest.
         val media = remember(items) { ThreadModel.media(items) }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         androidx.compose.runtime.CompositionLocalProvider(me.jagajaga.persist.ui.viewer.LocalGallery provides media) {
-        ReadingColumn(Modifier.weight(1f).fillMaxWidth(), listState) { side ->
+        ReadingColumn(Modifier.fillMaxSize(), listState) { side ->
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side, vertical = if (Form.desktop) 18.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (Form.desktop) 12.dp else 10.dp),
+            verticalArrangement = threadGap(),
         ) {
             if (hasEarlier) {
                 item(key = "earlier") {
                     EarlierRow(loading = loadingEarlier, error = earlierError, onLoad = ::loadEarlier)
                 }
             }
-            items(items, key = { it.key }) { item ->
+            threadItems(items) { item, joined ->
                 ThreadItemView(
                     item,
+                    joined = joined,
                     onPermission = { requestId, allow ->
                         scope.launch { runCatching { store.answerPermission(sessionId, requestId, allow) } }
                     },
@@ -386,11 +405,21 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
             }
             if (thinking.isNotBlank()) item(key = "thinking-live") { ThinkingCard(thinking, live = true, agent = null, key = "thinking-live") }
             if (streaming.isNotBlank()) item(key = "streaming") { StreamingText(streaming) }
-            if (session?.running == true) item(key = "working") {
-                WorkingRow(ThreadModel.turnStart(events), onStop = { scope.launch { runCatching { store.interrupt(sessionId) } } })
+            if (Form.desktop) {
+                if (session?.running == true) item(key = "working") {
+                    WorkingRow(ThreadModel.turnStart(events), onStop = { scope.launch { runCatching { store.interrupt(sessionId) } } })
+                }
+            } else if (session?.working == true && !Form.oneUi) item(key = "working") {
+                val agents by store.agents.collectAsState()
+                PhoneWorkingRow(session, ThreadModel.turnStart(events).takeIf { session.running }, agents[sessionId].orEmpty()) { taskId ->
+                    scope.launch { runCatching { store.stopAgent(sessionId, taskId) } }
+                }
             }
         }
         }
+        }
+        // On a phone only while you read further up: at the bottom it would say what the screen shows.
+        if (reading != null && !Form.desktop && !pinned) PromptBar(reading, prompts, Modifier.align(Alignment.TopCenter), jump)
         }
         // Waiting on you: pinned above the input so it is never scrolled past.
         val waiting = remember(items) { ThreadModel.waiting(items) }
@@ -413,10 +442,44 @@ internal fun ReadingColumn(modifier: Modifier, state: androidx.compose.foundatio
     }
 }
 
+/** Whether the step before and the one after belong to the same block. */
+data class Joined(val before: Boolean, val after: Boolean) {
+    companion object {
+        val Alone = Joined(before = false, after = false)
+
+        /** What one agent did, step after step, with nothing said in between. */
+        private fun same(a: ThreadItem?, b: ThreadItem?): Boolean = agentOf(a) != null && agentOf(a) == agentOf(b)
+
+        private fun agentOf(item: ThreadItem?): String? = when (item) {
+            is ThreadItem.Tool -> item.agent.orEmpty()
+            is ThreadItem.Thinking -> item.agent.orEmpty()
+            else -> null
+        }
+
+        fun of(before: ThreadItem?, item: ThreadItem, after: ThreadItem?): Joined =
+            if (Form.desktop) Alone else Joined(same(before, item), same(item, after))
+    }
+}
+
+private val THREAD_GAP = 10.dp
+
+/** The air between a thread's items; on a phone each item brings its own, as those of one block have none. */
+internal fun threadGap(desktop: androidx.compose.ui.unit.Dp = 12.dp): Arrangement.HorizontalOrVertical = Arrangement.spacedBy(if (Form.desktop) desktop else 0.dp)
+
+/** A thread's items in a list, each told whether it continues the block before it. */
+internal fun androidx.compose.foundation.lazy.LazyListScope.threadItems(items: List<ThreadItem>, content: @Composable (ThreadItem, Joined) -> Unit) {
+    items(items.size, key = { items[it].key }) { i ->
+        val joined = Joined.of(items.getOrNull(i - 1), items[i], items.getOrNull(i + 1))
+        Box(if (Form.desktop) Modifier else Modifier.padding(bottom = if (joined.after) 0.dp else THREAD_GAP)) { content(items[i], joined) }
+    }
+}
+
 /** One item of a thread, drawn the same in a chat and in the feed. */
 @Composable
 fun ThreadItemView(
     item: ThreadItem,
+    /** Steps that follow one another are drawn as one block on a phone. */
+    joined: Joined = Joined.Alone,
     onPermission: (requestId: String, allow: Boolean) -> Unit,
     onAnswers: (requestId: String, answers: Map<String, String>) -> Unit,
     onRetry: (clientMessageId: String) -> Unit = {},
@@ -429,8 +492,8 @@ fun ThreadItemView(
     when (item) {
         is ThreadItem.User -> UserBubble(item, onRetry, onDiscard)
         is ThreadItem.Assistant -> AssistantText(item)
-        is ThreadItem.Tool -> ToolCard(item)
-        is ThreadItem.Thinking -> ThinkingCard(item.text, live = false, agent = item.agent, key = item.key)
+        is ThreadItem.Tool -> ToolCard(item, joined)
+        is ThreadItem.Thinking -> ThinkingCard(item.text, live = false, agent = item.agent, key = item.key, joined = joined)
         is ThreadItem.Footer -> Footer(item)
         is ThreadItem.Permission -> PermissionCard(item) { allow -> onPermission(item.requestId, allow) }
         is ThreadItem.Question -> QuestionCard(item) { answers -> onAnswers(item.requestId, answers) }
@@ -477,35 +540,47 @@ private fun EarlierRow(loading: Boolean, error: String?, onLoad: () -> Unit) {
     }
 }
 
-/** Your open chats as tabs: tap one, or swipe the chat sideways; ✕ closes it. */
+/** Your open chats as tabs: tap one, or swipe the chat sideways; the x closes it, and the chat goes on running. */
 @Composable
 private fun ChatStrip(strip: List<SessionInfo>, current: String, onSelect: (String) -> Unit, onClose: (String) -> Unit) {
     val state = rememberLazyListState()
     val index = strip.indexOfFirst { it.id == current }
-    LaunchedEffect(index) { if (index >= 0) state.animateScrollToItem((index - 1).coerceAtLeast(0)) }
+    LaunchedEffect(index) {
+        if (index < 0) return@LaunchedEffect
+        // The one before it in view as well, where both fit.
+        state.animateScrollToItem((index - 1).coerceAtLeast(0))
+        val at = state.layoutInfo
+        val over = at.visibleItemsInfo.firstOrNull { it.index == index }?.let { it.offset + it.size - at.viewportEndOffset + at.afterContentPadding } ?: 0
+        if (over > 0) state.animateScrollBy(over.toFloat())
+    }
     LazyRow(
         state = state,
-        modifier = Modifier.fillMaxWidth().background(Palette.surface),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = PHONE_EDGE, end = PHONE_EDGE, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(strip, key = { it.id }) { s ->
             val on = s.id == current
+            val ink = if (!on) Palette.text else if (Form.oneUi) Palette.page else Palette.onAccentSoft
             Row(
                 Modifier
-                    .background(if (on) Palette.accentSoft else Palette.surface, RoundedCornerShape(50))
-                    .border(1.dp, if (on) Palette.focus else Palette.border, RoundedCornerShape(50))
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(if (on && !Form.oneUi) 11.dp else 17.dp))
+                    .background(if (!on) Palette.surface else if (Form.oneUi) Palette.text else Palette.accentSoft)
                     .clickable(enabled = !on) { onSelect(s.id) }
-                    .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(start = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                StatusDot(working = s.working, error = s.status == "error")
+                me.jagajaga.persist.ui.ChatMark(s, 25.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(s.title, style = Type.tiny.copy(color = Palette.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
-                Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
+                Text(
+                    s.title.ifBlank { "Untitled chat" },
+                    style = Type.small.copy(color = ink, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp),
+                )
                 // A finger-sized target, not just the glyph.
-                Box(Modifier.size(26.dp).clickable { onClose(s.id) }, contentAlignment = Alignment.Center) {
-                    Text("✕", style = Type.tiny.copy(color = Palette.muted))
+                Box(Modifier.size(width = 30.dp, height = 34.dp).clickable { onClose(s.id) }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close tab", tint = if (on) ink else Palette.muted, modifier = Modifier.size(14.dp))
                 }
             }
         }
@@ -513,34 +588,41 @@ private fun ChatStrip(strip: List<SessionInfo>, current: String, onSelect: (Stri
 }
 
 @Composable
-private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit, onBack: (() -> Unit)?, onStop: () -> Unit, onClose: () -> Unit, onMove: () -> Unit) {
+private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit, onBack: (() -> Unit)?, onStop: () -> Unit, onMove: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Palette.surface).padding(end = 8.dp),
+        Modifier.fillMaxWidth().padding(start = if (onBack != null) 6.dp else PHONE_EDGE, end = PHONE_EDGE, top = 4.dp, bottom = 7.dp).height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-        }
-        Column(if (onBack != null) Modifier.weight(1f) else Modifier.weight(1f).padding(start = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(session?.title ?: "", style = Type.title.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                session?.let { Engines.tag(it) }?.let { androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
+            Box(Modifier.size(width = 36.dp, height = 40.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Palette.text, modifier = Modifier.size(23.dp))
             }
+            Spacer(Modifier.width(4.dp))
+        }
+        val move = Modifier.clickable(enabled = session != null, onClickLabel = "Move to another folder", onClick = onMove)
+        me.jagajaga.persist.ui.NameLine(Modifier.weight(1f), always = true, small = {
+            Box(Modifier.size(26.dp, 38.dp).then(move), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Folder, contentDescription = "Folder", tint = Palette.accent, modifier = Modifier.size(18.dp)) }
+        }, name = {
+            Text(session?.title.orEmpty(), style = Type.title.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }) {
             // The folder: tap to move the chat somewhere else.
             Text(
-                (session?.cwd ?: "") + "  ✎",
-                style = Type.tiny.copy(color = Palette.accent),
+                session?.cwd.orEmpty().let { if (it.count { c -> c == '/' } > 1) "…/" + it.trimEnd('/').substringAfterLast('/') else it },
+                style = Type.small.copy(color = Palette.accent),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(enabled = session != null, onClick = onMove),
+                modifier = move.padding(vertical = 10.dp),
             )
         }
+        Spacer(Modifier.width(6.dp))
         ViewSwitch(tasks, decisions, onView)
-        if (session?.running == true) {
-            IconButton(onClick = onStop) { Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Palette.error) }
+        // In One UI the chat has its Stop on the bar above the message box.
+        if (session?.running == true && (!Form.oneUi || tasks)) {
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.size(38.dp).clip(if (Form.oneUi) CircleShape else RoundedCornerShape(13.dp)).background(Palette.errorSoft).clickable(onClick = onStop), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Palette.onErrorSoft, modifier = Modifier.size(22.dp))
+            }
         }
-        // Close this tab: the chat goes on running on the server, it just leaves your tabs.
-        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close tab") }
     }
 }
 
@@ -785,31 +867,35 @@ private fun ChatBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onVie
 /** The chat or its tasks; in the chat, the tasks side counts the decisions waiting on you. */
 @Composable
 private fun ViewSwitch(tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit) {
-    Row(Modifier.padding(start = 6.dp).background(Palette.track, RoundedCornerShape(12.dp)).padding(2.dp)) {
+    Row(
+        if (Form.oneUi) Modifier.background(Palette.raised, CircleShape).padding(3.dp) else Modifier,
+        horizontalArrangement = Arrangement.spacedBy(if (Form.oneUi) 0.dp else 3.dp),
+    ) {
         for (side in listOf(false, true)) {
             val on = side == tasks
-            Box(
-                Modifier
-                    .size(width = 40.dp, height = 40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (on) Palette.surface else Color.Transparent)
-                    .clickable(enabled = !on) { onView(side) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (side) Icons.Filled.Checklist else Icons.Outlined.ChatBubbleOutline,
-                    contentDescription = if (side) (if (decisions > 0) "Tasks, $decisions waiting on you" else "Tasks") else "Chat",
-                    tint = if (on) Palette.accent else Palette.muted,
-                    modifier = Modifier.size(if (side) 23.dp else 20.dp),
-                )
+            Box {
+                Box(
+                    Modifier
+                        .size(width = if (Form.oneUi) 42.dp else 46.dp, height = if (Form.oneUi) 32.dp else 38.dp)
+                        .joinedChoice(if (side) 1 else 0, 2, on)
+                        .clickable(enabled = !on) { onView(side) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (side) Icons.Filled.Checklist else if (on) Icons.Filled.ChatBubble else Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = if (side) (if (decisions > 0) "Tasks, $decisions waiting on you" else "Tasks") else "Chat",
+                        tint = if (on) joinedInk(true) else Palette.muted,
+                        modifier = Modifier.size(if (side) 22.dp else 19.dp),
+                    )
+                }
                 if (side && !on && decisions > 0) {
                     Box(
-                        Modifier.align(Alignment.TopEnd).padding(2.dp).size(16.dp).background(Palette.badge, CircleShape),
+                        Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-4).dp).size(18.dp).background(Palette.badge, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         // In dp, not sp: it has to stay inside its circle whatever the text size.
-                        val size = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toSp() }
-                        Text("$decisions", style = Type.tiny.copy(color = Palette.onButton, fontWeight = FontWeight.SemiBold, fontSize = size, lineHeight = size))
+                        val size = with(LocalDensity.current) { 11.dp.toSp() }
+                        Text("$decisions", style = Type.tiny.copy(color = Palette.onButton, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size))
                     }
                 }
             }
@@ -819,11 +905,13 @@ private fun ViewSwitch(tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit
 
 /** "☰ What was the problem?" -- which exchange you are reading. */
 @Composable
-private fun PromptBar(text: String, prompts: List<Pair<Int, String>>, onJump: (Int) -> Unit) {
+private fun PromptBar(text: String, prompts: List<Pair<Int, String>>, modifier: Modifier = Modifier, onJump: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         Row(
-            Modifier.fillMaxWidth().background(Palette.surface).clickable { open = true }.padding(horizontal = if (Form.desktop) 18.dp else 14.dp, vertical = if (Form.desktop) 5.dp else 8.dp),
+            (if (Form.desktop) Modifier.fillMaxWidth().background(Palette.surface)
+            else Modifier.padding(horizontal = 28.dp, vertical = 6.dp).shadow(4.dp, CircleShape).background(if (Form.oneUi) Palette.surface else Palette.raised, CircleShape).clip(CircleShape))
+                .clickable { open = true }.padding(horizontal = if (Form.desktop) 18.dp else 14.dp, vertical = if (Form.desktop) 5.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.Menu, contentDescription = "Jump to a prompt", tint = Palette.accent, modifier = Modifier.size(if (Form.desktop) 14.dp else 18.dp))
@@ -858,7 +946,8 @@ private fun WaitingBar(waiting: List<Pair<Int, ThreadItem>>, agent: String = "Cl
         else -> ""
     }
     Row(
-        Modifier.fillMaxWidth().background(Palette.accentSoft).padding(horizontal = 14.dp, vertical = 6.dp),
+        (if (Form.desktop) Modifier.fillMaxWidth().background(Palette.accentSoft) else Modifier.padding(horizontal = PHONE_EDGE).fillMaxWidth().background(Palette.warnSoft, Form.card))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("? ", style = Type.body.copy(color = Palette.warn, fontWeight = FontWeight.SemiBold))
@@ -905,10 +994,18 @@ private fun PlacesChip(places: List<me.jagajaga.persist.data.WorkPlace>) {
 
 /** The subagents working, as a count; tap for the list, each with a stop. */
 @Composable
-private fun AgentsChip(agents: List<me.jagajaga.persist.data.ActiveAgent>, onStop: (String) -> Unit) {
+private fun AgentsChip(agents: List<me.jagajaga.persist.data.ActiveAgent>, ink: Color? = null, onStop: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Row(
+        // On the dark bar, in the bar's own ink.
+        if (ink != null) Row(
+            Modifier.clip(CircleShape).background(ink.copy(alpha = 0.18f)).clickable(onClickLabel = "Show the agents") { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.SmartToy, contentDescription = "Agents working", tint = ink, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("${agents.size}", style = Type.small.copy(color = ink, fontWeight = FontWeight.SemiBold))
+        } else Row(
             Modifier
                 .border(1.dp, Palette.ok, RoundedCornerShape(50))
                 .clickable { open = true }
@@ -936,17 +1033,15 @@ private fun AgentsChip(agents: List<me.jagajaga.persist.data.ActiveAgent>, onSto
 
 @Composable
 private fun UserBubble(item: ThreadItem.User, onRetry: (String) -> Unit, onDiscard: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .border(if (Form.desktop) 1.dp else 1.5.dp, Palette.focus, Form.card)
-                .background(Palette.surface, Form.card)
-                .padding(horizontal = if (Form.desktop) 14.dp else 16.dp, vertical = if (Form.desktop) 9.dp else 12.dp),
+            (if (Form.desktop) Modifier.fillMaxWidth().border(1.dp, Palette.focus, Form.card).background(Palette.surface, Form.card)
+            else Modifier.padding(start = 44.dp).then(if (Form.oneUi) Modifier.background(Palette.button, RoundedCornerShape(21.dp)) else Modifier.background(Palette.accentSoft, RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))))
+                .padding(horizontal = if (Form.desktop) 14.dp else 15.dp, vertical = if (Form.desktop) 9.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Long-press to select and copy, as in Claude's answers.
-            if (item.text.isNotBlank()) androidx.compose.foundation.text.selection.SelectionContainer { Text(item.text, style = Type.body) }
+            if (item.text.isNotBlank()) androidx.compose.foundation.text.selection.SelectionContainer { Text(item.text, style = if (Form.desktop) Type.body else Type.body.copy(color = if (Form.oneUi) Palette.onButton else Palette.onAccentSoft)) }
             MediaRow(remember(item.text) { Links.mediaIn(item.text) })
             if (item.images.isNotEmpty()) {
                 // Pictures as pictures; anything else (or a picture with no copy on the server) as a chip.
@@ -1111,7 +1206,22 @@ private fun Chip(text: String, onClick: (() -> Unit)? = null) {
  * one shape for one kind of thing, so restyling it restyles them all.
  */
 @Composable
-private fun CardFrame(agent: String?, onTap: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun CardFrame(agent: String?, joined: Joined, onTap: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    if (!Form.desktop) {
+        val top = if (joined.before) 0.dp else if (Form.oneUi) 20.dp else 16.dp
+        val bottom = if (joined.after) 0.dp else if (Form.oneUi) 20.dp else 16.dp
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
+                .background(Palette.surface)
+                .agentStripe(agent)
+                .clickable(onClick = onTap)
+                .padding(start = 13.dp, end = 13.dp, top = if (joined.before) 6.dp else 9.dp, bottom = if (joined.after) 6.dp else 9.dp),
+            content = content,
+        )
+        return
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -1130,18 +1240,18 @@ private fun CardFrame(agent: String?, onTap: () -> Unit, content: @Composable an
  * latest of it while it streams -- and the whole of it on a tap.
  */
 @Composable
-private fun ThinkingCard(text: String, live: Boolean, agent: String?, key: String) {
+private fun ThinkingCard(text: String, live: Boolean, agent: String?, key: String, joined: Joined = Joined.Alone) {
     var open by remember(key) { mutableStateOf(false) }
     val line = remember(text, live) {
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         (if (live) lines.lastOrNull() else lines.firstOrNull()).orEmpty().replace("**", "")
     }
-    CardFrame(agent, onTap = { open = !open }) {
+    CardFrame(agent, joined, onTap = { open = !open }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Live, it pulses like anything working; done, a quiet grey dot: neither success nor failure.
-            if (live) StatusDot(working = true) else Box(Modifier.size(9.dp).background(Palette.faint, CircleShape))
-            agent?.let { AgentChip(it) }
-            Text("Thinking", style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+            Box(if (Form.desktop) Modifier else Modifier.width(16.dp), contentAlignment = Alignment.Center) { if (live) StatusDot(working = true) else Box(Modifier.size(9.dp).background(Palette.faint, CircleShape)) }
+            agent?.takeIf { !joined.before }?.let { AgentChip(it) }
+            Text("Thinking", style = stepName())
             // Open, the text below says it all: the same line here would read twice.
             Text(
                 if (open) "" else line,
@@ -1159,15 +1269,30 @@ private fun ThinkingCard(text: String, live: Boolean, agent: String?, key: Strin
     }
 }
 
+/** The name of a step: a tool, or thinking. */
+private fun stepName() = if (Form.desktop) Type.body.copy(fontWeight = FontWeight.SemiBold)
+    else Type.small.copy(color = Palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+
 @Composable
-private fun ToolCard(item: ThreadItem.Tool) {
+private fun StepState(item: ThreadItem.Tool) {
+    if (Form.desktop || !item.done) return Box(if (Form.desktop) Modifier else Modifier.width(16.dp), contentAlignment = Alignment.Center) { StatusDot(working = !item.done, error = item.isError) }
+    Icon(
+        if (item.isError) Icons.Rounded.Cancel else Icons.Rounded.CheckCircle,
+        contentDescription = if (item.isError) "Failed" else "Done",
+        tint = if (item.isError) Palette.error else Palette.ok,
+        modifier = Modifier.size(16.dp),
+    )
+}
+
+@Composable
+private fun ToolCard(item: ThreadItem.Tool, joined: Joined) {
     var open by remember(item.key) { mutableStateOf(false) }
-    CardFrame(item.agent, onTap = { open = !open }) {
+    CardFrame(item.agent, joined, onTap = { open = !open }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusDot(working = !item.done, error = item.isError)
-            item.agent?.let { AgentChip(it) }
-            Text(ToolNames.shown(item.name), style = Type.body.copy(fontWeight = FontWeight.SemiBold))
-            Text(item.label, style = Type.code.copy(color = Palette.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            StepState(item)
+            item.agent?.takeIf { !joined.before }?.let { AgentChip(it) }
+            Text(ToolNames.shown(item.name), style = stepName())
+            Text(item.label, style = if (Form.desktop) Type.code.copy(color = Palette.muted) else Type.code.copy(color = Palette.muted, fontSize = 12.sp, lineHeight = 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
         // The model looking at a picture: show the picture. And whatever pictures
         // or videos the call made or named -- a screenshot saved, a clip cut.
@@ -1238,8 +1363,8 @@ private fun Footer(item: ThreadItem.Footer) {
     Text(
         ThreadModel.footerText(item) { clock(it) },
         style = Type.tiny,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        textAlign = if (Form.desktop) TextAlign.Center else TextAlign.Start,
+        modifier = Modifier.fillMaxWidth().padding(vertical = if (Form.desktop) 4.dp else 0.dp),
     )
 }
 
@@ -1248,16 +1373,18 @@ private fun PermissionCard(item: ThreadItem.Permission, onAnswer: (Boolean) -> U
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.5.dp, if (item.resolved) Palette.border else Palette.warn, Form.card)
-            .background(Palette.surface, Form.card)
+            .then(if (Form.desktop) Modifier.border(1.5.dp, if (item.resolved) Palette.border else Palette.warn, Form.card) else Modifier)
+            .background(if (Form.desktop || Form.oneUi || item.resolved) Palette.surface else Palette.warnSoft, Form.card)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Allow ${ToolNames.shown(item.toolName)}?", style = Type.body.copy(fontWeight = FontWeight.SemiBold))
-        if (item.detail.isNotBlank()) Text(item.detail, style = Type.code.copy(color = Palette.muted))
+        val ink = if (Form.desktop || Form.oneUi || item.resolved) Palette.text else Palette.warnText
+        Text("Allow ${ToolNames.shown(item.toolName)}?", style = Type.body.copy(color = ink, fontWeight = FontWeight.SemiBold))
+        if (item.detail.isNotBlank()) Text(item.detail, style = Type.code.copy(color = if (ink == Palette.text) Palette.muted else ink))
         if (item.resolved) {
             Text(if (item.allowed == true) "Allowed" else "Denied", style = Type.small)
         } else {
+            if (!Form.desktop) return@Column me.jagajaga.persist.ui.JoinedButtons(listOf("Allow", "Deny")) { onAnswer(it == 0) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { onAnswer(true) }, colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton)) { Text("Allow") }
                 OutlinedButton(onClick = { onAnswer(false) }) { Text("Deny") }
@@ -1286,7 +1413,7 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.5.dp, if (item.resolved) Palette.border else Palette.focus, Form.card)
+            .then(if (Form.desktop) Modifier.border(1.5.dp, if (item.resolved) Palette.border else Palette.focus, Form.card) else Modifier)
             .background(Palette.surface, Form.card)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1300,8 +1427,9 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .border(1.dp, if (selected) Palette.focus else Palette.border, Form.card)
-                        .background(if (selected) Palette.accentSoft else Palette.surface, Form.card)
+                        .then(if (Form.desktop) Modifier.border(1.dp, if (selected) Palette.focus else Palette.border, Form.card) else Modifier)
+                        .clip(Form.card)
+                        .background(if (selected) Palette.accentSoft else if (Form.desktop) Palette.surface else Palette.raised)
                         .clickable(enabled = !item.resolved) {
                             if (oneTap) {
                                 onAnswer(mapOf(q.question to label))
@@ -1362,6 +1490,47 @@ private fun WorkingRow(startedAt: Long?, onStop: () -> Unit) {
         val since = startedAt?.let { " ${clock(it)} · ${elapsed(now - it)}" } ?: ""
         Text("Working…$since", style = Type.small, modifier = Modifier.weight(1f))
         OutlinedButton(onClick = onStop, border = BorderStroke(1.dp, Palette.border)) { Text("Stop", color = Palette.text) }
+    }
+}
+
+/** One UI's bar above the message box while a chat works, after Samsung's Now Bar: what it is on, for how long, and Stop. */
+@Composable
+private fun NowBar(store: Store, session: SessionInfo, startedAt: Long?, agents: List<me.jagajaga.persist.data.ActiveAgent>) {
+    val scope = rememberCoroutineScope()
+    val heads by store.heads.collectAsState()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
+    Row(
+        Modifier.padding(start = PHONE_EDGE, end = PHONE_EDGE, top = 4.dp, bottom = 2.dp).fillMaxWidth().background(Palette.bar, CircleShape).padding(start = 7.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        me.jagajaga.persist.ui.EngineMark(Engines.of(session), 32.dp)
+        Column(Modifier.weight(1f)) {
+            val about = heads[session.id]?.line ?: if (agents.isEmpty()) null else if (agents.size == 1) "1 agent working" else "${agents.size} agents working"
+            Text("Working", style = Type.small.copy(color = Palette.onBar, fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
+            about?.let { Text(it, style = Type.tiny.copy(color = Palette.onBar.copy(alpha = 0.75f), lineHeight = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        if (agents.isNotEmpty()) AgentsChip(agents, Palette.onBar) { taskId -> scope.launch { runCatching { store.stopAgent(session.id, taskId) } } }
+        startedAt?.let { Text(elapsed(now - it), style = Type.small.copy(color = Palette.onBar, fontWeight = FontWeight.SemiBold), maxLines = 1) }
+        if (session.running) Box(
+            Modifier.size(34.dp).clip(CircleShape).background(Palette.stop).clickable { scope.launch { runCatching { store.interrupt(session.id) } } },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Palette.onBar, modifier = Modifier.size(20.dp)) }
+    }
+}
+
+/** "Working", for how long, and the agents at it; Stop is at the top of the chat. */
+@Composable
+private fun PhoneWorkingRow(session: SessionInfo, startedAt: Long?, agents: List<me.jagajaga.persist.data.ActiveAgent>, onStopAgent: (String) -> Unit) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        me.jagajaga.persist.ui.ChatMark(session, 26.dp)
+        Text("Working", style = Type.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
+        me.jagajaga.persist.ui.WaveLine(null, Modifier.weight(1f))
+        if (agents.isNotEmpty()) AgentsChip(agents, onStop = onStopAgent)
+        startedAt?.let { Text(elapsed(now - it), style = Type.small) }
     }
 }
 
@@ -1445,7 +1614,7 @@ internal fun Composer(
     // The same three parts in both layouts, so the board's composer is the chat's, only shorter.
     val field: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.heightIn(min = 28.dp, max = 220.dp), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) Text(hint ?: Engines.placeholder(session, replying, oneLine), style = Type.body.copy(color = Palette.faint))
+            if (text.isEmpty()) Text(hint ?: Engines.placeholder(session, replying, oneLine), style = Type.body.copy(color = if (Form.desktop) Palette.faint else Palette.muted), maxLines = if (Form.desktop) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
             BasicTextField(
                 state = textState,
                 textStyle = Type.body,
@@ -1463,11 +1632,10 @@ internal fun Composer(
         Box {
             Box(
                 Modifier
-                    .size(if (Form.desktop) 28.dp else 36.dp)
-                    .border(1.dp, Palette.border, RoundedCornerShape(if (Form.desktop) 7.dp else 10.dp))
+                    .then(if (Form.desktop) Modifier.size(28.dp).border(1.dp, Palette.border, RoundedCornerShape(7.dp)) else Modifier.size(40.dp).clip(CircleShape).background(if (Form.oneUi) Palette.raised else Palette.track))
                     .clickable { attachMenu = true },
                 contentAlignment = Alignment.Center,
-            ) { Text("+", style = Type.title) }
+            ) { if (Form.desktop) Text("+", style = Type.title) else Icon(Icons.Filled.Add, contentDescription = "Attach", tint = Palette.text, modifier = Modifier.size(22.dp)) }
             DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
                 DropdownMenuItem(text = { Text("Photo") }, onClick = {
                     attachMenu = false
@@ -1485,24 +1653,13 @@ internal fun Composer(
         val canSend = enabled && (text.isNotBlank() || images.isNotEmpty() || files.isNotEmpty())
         Box(
             Modifier
-                .size(size)
-                .background(if (canSend) Palette.button else Palette.border, CircleShape)
+                .then(if (Form.desktop) Modifier.size(size) else Modifier.size(width = size, height = 40.dp).clip(CircleShape))
+                .background(if (canSend) Palette.button else if (Form.desktop) Palette.border else Palette.track, CircleShape)
                 .clickable(enabled = canSend, onClick = ::submit),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton, modifier = Modifier.size(size * 0.54f)) }
+        ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = if (canSend || Form.desktop) Palette.onButton else Palette.muted, modifier = Modifier.size(if (Form.desktop) size * 0.54f else 24.dp)) }
     }
-    val round = RoundedCornerShape(if (Form.desktop) 10.dp else 16.dp)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Column(
-        Modifier
-            // Its edges are the conversation's, on a window of any width.
-            .widthIn(max = Form.readingWidth + Form.edge * 2)
-            .fillMaxWidth()
-            .padding(horizontal = if (Form.desktop) Form.edge else 10.dp, vertical = if (Form.desktop) 12.dp else 10.dp)
-            .border(if (Form.desktop) 1.dp else 1.5.dp, Palette.focus, round)
-            .background(Palette.surface, round)
-            .padding(horizontal = if (oneLine) 8.dp else 12.dp, vertical = if (oneLine) 6.dp else 10.dp),
-    ) {
-        attachError?.let { Text(it, style = Type.tiny.copy(color = Palette.error), modifier = Modifier.padding(bottom = 4.dp)) }
+    val attached: @Composable () -> Unit = {
         if (images.isNotEmpty() || files.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 files.toList().forEach { file ->
@@ -1530,12 +1687,96 @@ internal fun Composer(
                 }
             }
         }
+    }
+    val shield: @Composable () -> Unit = {
+        // Permissions: the panel's shield, as an icon only. A tap moves
+        // ask -> bypass (orange) -> super bypass (red, with a bolt) -> ask.
+        val level = session?.let { me.jagajaga.persist.data.PermissionLevel.of(it) } ?: me.jagajaga.persist.data.PermissionLevel.Ask
+        val fill = when (level) {
+            me.jagajaga.persist.data.PermissionLevel.Ask -> if (Form.desktop || Form.oneUi) Palette.surface else Palette.raised
+            me.jagajaga.persist.data.PermissionLevel.Bypass -> Palette.warn
+            me.jagajaga.persist.data.PermissionLevel.SuperBypass -> Palette.error
+        }
+        Box(
+            Modifier
+                .size(if (Form.desktop) 30.dp else 36.dp)
+                .clip(CircleShape)
+                .background(fill, CircleShape)
+                .then(if (Form.desktop) Modifier.border(1.dp, if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.border else fill, CircleShape) else Modifier)
+                .clickable(enabled = session != null, onClick = onToggleBypass),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (level == me.jagajaga.persist.data.PermissionLevel.SuperBypass) Icons.Filled.Bolt else Icons.Filled.Shield,
+                contentDescription = "Permissions: ${level.label}",
+                tint = if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.muted else Palette.onButton,
+                modifier = Modifier.size(if (Form.desktop) 16.dp else 20.dp),
+            )
+        }
+    }
+    if (!Form.desktop) {
+        // One line until you write, so that the chat has the screen; then the text gets the whole width.
+        val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        var focused by remember { mutableStateOf(false) }
+        val open = !oneLine && ((focused && typing) || text.isNotEmpty() || images.isNotEmpty() || files.isNotEmpty())
+        Column(
+            Modifier.padding(start = PHONE_EDGE, end = PHONE_EDGE, top = 4.dp, bottom = 8.dp).fillMaxWidth()
+                .then(if (Form.oneUi) Modifier.shadow(3.dp, RoundedCornerShape(26.dp)) else Modifier)
+                .background(if (Form.oneUi) Palette.surface else Palette.raised, RoundedCornerShape(28.dp)).padding(6.dp),
+        ) {
+            attachError?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 4.dp)) }
+            attached()
+            ComposerLayout(
+                open = open,
+                attach = attach,
+                field = { field(Modifier.onFocusChanged { focused = it.hasFocus }.padding(horizontal = if (open) 12.dp else 0.dp, vertical = 6.dp)) },
+                tools = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        destination?.let { Text(it, style = Type.small.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold), maxLines = 1, modifier = Modifier.padding(end = 6.dp)) }
+                        if (!oneLine) {
+                            Text(
+                                if (open) pill else pill.substringBefore(" · "),
+                                style = Type.small.copy(color = Palette.text, fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .widthIn(max = if (open) 150.dp else 84.dp)
+                                    .clip(CircleShape)
+                                    .background(if (Form.oneUi) Palette.raised else Palette.track)
+                                    .clickable(enabled = session != null, onClick = onOptions)
+                                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                            )
+                            contextFill?.let { Box(Modifier.size(width = 32.dp, height = 40.dp).clip(CircleShape).clickable(onClick = onCompact), contentAlignment = Alignment.Center) { ContextRing(it) } }
+                            // What is left beside the other buttons, which keep their size.
+                            if (open) Box(Modifier.weight(1f)) { if (places.isNotEmpty()) PlacesChip(places) }
+                            shield()
+                        }
+                    }
+                },
+                send = { send(if (Form.oneUi) 40.dp else if (oneLine) 44.dp else 46.dp) },
+            )
+        }
+        return
+    }
+    val round = RoundedCornerShape(10.dp)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Column(
+        Modifier
+            // Its edges are the conversation's, on a window of any width.
+            .widthIn(max = Form.readingWidth + Form.edge * 2)
+            .fillMaxWidth()
+            .padding(horizontal = if (Form.desktop) Form.edge else 10.dp, vertical = if (Form.desktop) 12.dp else 10.dp)
+            .border(if (Form.desktop) 1.dp else 1.5.dp, Palette.focus, round)
+            .background(Palette.surface, round)
+            .padding(horizontal = if (oneLine) 8.dp else 12.dp, vertical = if (oneLine) 6.dp else 10.dp),
+    ) {
+        attachError?.let { Text(it, style = Type.tiny.copy(color = Palette.error), modifier = Modifier.padding(bottom = 4.dp)) }
+        attached()
         if (oneLine) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 attach()
                 field(Modifier.weight(1f))
                 destination?.let { Text(it, style = Type.tiny.copy(color = Palette.accent)) }
-                send(if (Form.desktop) 30.dp else 44.dp)
+                send(30.dp)
             }
         } else {
             field(Modifier.fillMaxWidth())
@@ -1557,34 +1798,51 @@ internal fun Composer(
                 if (places.isNotEmpty()) PlacesChip(places)
                 // Everything after this sits at the right edge, as in the panel.
                 Spacer(Modifier.weight(1f))
-                if (agents.isNotEmpty()) AgentsChip(agents, onStopAgent)
-                // Permissions: the panel's shield, as an icon only. A tap moves
-                // ask -> bypass (orange) -> super bypass (red, with a bolt) -> ask.
-                val level = session?.let { me.jagajaga.persist.data.PermissionLevel.of(it) } ?: me.jagajaga.persist.data.PermissionLevel.Ask
-                val fill = when (level) {
-                    me.jagajaga.persist.data.PermissionLevel.Ask -> Palette.surface
-                    me.jagajaga.persist.data.PermissionLevel.Bypass -> Palette.warn
-                    me.jagajaga.persist.data.PermissionLevel.SuperBypass -> Palette.error
-                }
-                Box(
-                    Modifier
-                        .size(if (Form.desktop) 30.dp else 40.dp)
-                        .background(fill, CircleShape)
-                        .border(1.dp, if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.border else fill, CircleShape)
-                        .clickable(enabled = session != null, onClick = onToggleBypass),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (level == me.jagajaga.persist.data.PermissionLevel.SuperBypass) Icons.Filled.Bolt else Icons.Filled.Shield,
-                        contentDescription = "Permissions: ${level.label}",
-                        tint = if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.muted else Palette.onButton,
-                        modifier = Modifier.size(if (Form.desktop) 16.dp else 20.dp),
-                    )
-                }
-                send(if (Form.desktop) 30.dp else 52.dp)
+                if (agents.isNotEmpty()) AgentsChip(agents, onStop = onStopAgent)
+                shield()
+                send(30.dp)
             }
         }
     } }
+}
+
+/**
+ * The phone's message box: [attach], the text, [tools] and [send] in one row;
+ * when [open], the text over the whole width with the rest in a row below.
+ * One layout for both, as a text field moved to another place loses the keyboard.
+ */
+@Composable
+private fun ComposerLayout(open: Boolean, attach: @Composable () -> Unit, field: @Composable () -> Unit, tools: @Composable () -> Unit, send: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(attach, field, tools, send)) { (a, f, t, s), constraints ->
+        val gap = 6.dp.roundToPx()
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val attachP = a.first().measure(loose)
+        val sendP = s.first().measure(loose)
+        val between = (width - attachP.width - sendP.width - 2 * gap).coerceAtLeast(0)
+        if (open) {
+            val fieldP = f.first().measure(loose.copy(minWidth = width))
+            val toolsP = t.first().measure(loose.copy(minWidth = between, maxWidth = between))
+            val row = maxOf(attachP.height, sendP.height, toolsP.height)
+            layout(width, fieldP.height + row) {
+                fieldP.placeRelative(0, 0)
+                attachP.placeRelative(0, fieldP.height + (row - attachP.height) / 2)
+                toolsP.placeRelative(attachP.width + gap, fieldP.height + (row - toolsP.height) / 2)
+                sendP.placeRelative(width - sendP.width, fieldP.height + (row - sendP.height) / 2)
+            }
+        } else {
+            val toolsP = t.first().measure(loose.copy(maxWidth = between))
+            val fieldP = f.first().measure(loose.copy(minWidth = (between - toolsP.width - gap).coerceAtLeast(0), maxWidth = (between - toolsP.width - gap).coerceAtLeast(0)))
+            val row = maxOf(attachP.height, sendP.height, maxOf(toolsP.height, fieldP.height))
+            layout(width, row) {
+                // Buttons stay at the bottom as the text of a one-line box grows.
+                attachP.placeRelative(0, row - attachP.height)
+                fieldP.placeRelative(attachP.width + gap, (row - fieldP.height) / 2)
+                toolsP.placeRelative(width - sendP.width - gap - toolsP.width, row - (attachP.height + toolsP.height) / 2)
+                sendP.placeRelative(width - sendP.width, row - sendP.height)
+            }
+        }
+    }
 }
 
 /** How full the context window is, as the panel's ring. */
@@ -1597,7 +1855,7 @@ private fun ContextRing(fill: Double) {
     }
     androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx())
-        drawCircle(Palette.border, style = stroke, radius = size.minDimension / 2 - stroke.width)
+        drawCircle(if (Form.desktop) Palette.border else Palette.track, style = stroke, radius = size.minDimension / 2 - stroke.width)
         drawArc(
             color,
             startAngle = -90f,

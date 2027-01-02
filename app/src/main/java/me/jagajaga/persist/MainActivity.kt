@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Bars and window follow a theme chosen in Settings, at once.
             val theme = Palette.theme
-            LaunchedEffect(theme) { applyTheme(theme) }
+            LaunchedEffect(theme, me.jagajaga.persist.ui.Form.look) { applyTheme(theme) }
             PersistTheme { CompositionLocalProvider(LocalContainer provides c) {
                 Root(c)
                 UpdateAlerts.pending.collectAsState().value?.let { version ->

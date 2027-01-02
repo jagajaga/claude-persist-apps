@@ -112,15 +112,15 @@ private fun TalkTray(box: TalkBox, onOpen: () -> Unit) {
     val new = box is TalkBox.Unread
     Column(
         Modifier
-            .padding(start = if (Form.desktop) Form.edge else 10.dp, end = if (Form.desktop) Form.edge else 10.dp, top = 8.dp)
+            .padding(start = if (Form.desktop) Form.edge else 12.dp, end = if (Form.desktop) Form.edge else 12.dp, top = if (Form.desktop) 8.dp else 4.dp)
             .widthIn(max = Form.readingWidth)
             .fillMaxWidth()
             .clip(Form.tray)
             .background(if (new) Palette.accentSoft else Palette.surface)
-            .border(1.dp, if (new) Palette.accentBorder else Palette.border, Form.tray)
+            .then(if (Form.desktop) Modifier.border(1.dp, if (new) Palette.accentBorder else Palette.border, Form.tray) else Modifier)
             .hoverFill()
             .clickable(onClick = onOpen)
-            .padding(horizontal = 13.dp, vertical = 10.dp),
+            .padding(horizontal = 13.dp, vertical = if (Form.desktop) 10.dp else 8.dp),
     ) {
         val (title, at, text) = when (box) {
             is TalkBox.NotSent -> Triple("Not sent", box.message.createdAt, "You: ${box.message.text}")
@@ -203,8 +203,8 @@ private fun TalkSheet(
             .fillMaxWidth()
             .padding(top = 72.dp)
             .fillMaxSize()
-            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-            .background(Palette.surface)
+            .clip(RoundedCornerShape(topStart = if (Form.desktop) 18.dp else 28.dp, topEnd = if (Form.desktop) 18.dp else 28.dp))
+            .background(if (Form.desktop) Palette.surface else Palette.page)
             // A tap that misses a link must not reach the board behind.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {

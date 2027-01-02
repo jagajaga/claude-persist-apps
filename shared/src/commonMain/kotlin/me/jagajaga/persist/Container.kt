@@ -52,6 +52,8 @@ class Container(
 
     init {
         me.jagajaga.persist.ui.Form.desktop = platform.desk != null
+        platform.font?.let { me.jagajaga.persist.ui.Form.expressiveFont = it }
+        me.jagajaga.persist.ui.Form.look = me.jagajaga.persist.ui.Look.of(settings.look)
         // Not started here: a push from Google starts the process too, and
         // must not open a connection that then streams every chat to a phone
         // in a pocket. The screen, or the background service, starts it.

@@ -1,6 +1,8 @@
 package me.jagajaga.persist.ui
 
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,7 +94,7 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
     Column(Modifier.fillMaxSize().background(if (Form.desktop) Palette.surface else Palette.page)) {
         title()
         Row(
-            Modifier.fillMaxWidth().background(Palette.surface).padding(start = if (Form.desktop) 10.dp else 0.dp, end = 12.dp, top = if (Form.desktop) 4.dp else 0.dp, bottom = if (Form.desktop) 4.dp else 0.dp),
+            (if (Form.desktop) Modifier.fillMaxWidth().background(Palette.surface) else Modifier.fillMaxWidth()).padding(start = if (Form.desktop) 10.dp else 0.dp, end = 12.dp, top = if (Form.desktop) 4.dp else 0.dp, bottom = if (Form.desktop) 4.dp else 0.dp),
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(if (Form.desktop) 6.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -143,10 +145,11 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
         if (Form.desktop) HorizontalDivider(color = Palette.hairline)
         error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(14.dp)) }
         val entries = listing?.entries.orEmpty().let { all -> if (pickFolder != null) all.filter { it.isDir } else all }
-        Box(Modifier.fillMaxSize()) { LazyColumn(Modifier.fillMaxSize(), state = listState) {
-            items(entries, key = { it.name }) { entry ->
+        Box(Modifier.fillMaxSize()) { LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = if (Form.desktop) androidx.compose.foundation.layout.PaddingValues() else androidx.compose.foundation.layout.PaddingValues(start = PHONE_EDGE, end = PHONE_EDGE, bottom = NAV_ROOM)) {
+            items(entries.size, key = { entries[it].name }) { index ->
+                val entry = entries[index]
                 Row(
-                    Modifier
+                    (if (Form.desktop) Modifier else Modifier.groupRow(index, entries.size, inset = 46.dp))
                         .fillMaxWidth()
                         .background(Palette.surface)
                         .hoverFill()
@@ -161,8 +164,8 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                                 viewing = entry
                             }
                         }
-                        .heightIn(min = if (Form.desktop) 32.dp else 0.dp)
-                        .padding(horizontal = 16.dp, vertical = if (Form.desktop) 2.dp else 11.dp),
+                        .heightIn(min = if (Form.desktop) 32.dp else 45.dp)
+                        .padding(start = if (Form.desktop) 16.dp else 14.dp, end = if (Form.desktop) 16.dp else if (entry.isDir) 14.dp else 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -172,23 +175,23 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                             else -> Icons.Filled.Description
                         },
                         contentDescription = null,
-                        tint = if (entry.isDir) Palette.accent else Palette.muted,
+                        tint = if (!entry.isDir) Palette.muted else if (Form.desktop || Form.oneUi) Palette.accent else Palette.tones.gemini.on,
                         modifier = Modifier.size(if (Form.desktop) 16.dp else 20.dp),
                     )
                     Spacer(Modifier.width(12.dp))
-                    Text(entry.name, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(entry.name, style = if (Form.desktop || !entry.isDir) Type.body else Type.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (!entry.isDir) {
-                        Text(bytes(entry.size), style = Type.tiny)
+                        if (!Form.desktop) Spacer(Modifier.width(8.dp))
+                        Text(bytes(entry.size), style = if (Form.desktop) Type.tiny else Type.small)
                         // To the phone's Downloads, by Android's download manager.
-                        IconButton(onClick = {
+                        IconButton(modifier = if (Form.desktop) Modifier else Modifier.size(41.dp), onClick = {
                             val full = path.trimEnd('/') + "/" + entry.name
                             runCatching { c.platform.download(c.settings.fileUrl(full), c.downloads.cookieHeader(), entry.name) }
                                 .onSuccess { c.platform.toast("Downloading ${entry.name}") }
                                 .onFailure { error = "Couldn't download: ${it.message}" }
-                        }) { Icon(Icons.Filled.Download, contentDescription = "Download ${entry.name}", tint = Palette.muted) }
+                        }) { Icon(Icons.Filled.Download, contentDescription = "Download ${entry.name}", tint = Palette.muted, modifier = if (Form.desktop) Modifier else Modifier.size(20.dp)) }
                     }
                 }
-                if (!Form.desktop) HorizontalDivider(color = Palette.border, modifier = Modifier.padding(start = 48.dp))
             }
             if (listing?.truncated == true) item { Text("…list truncated", style = Type.tiny, modifier = Modifier.padding(14.dp)) }
         }

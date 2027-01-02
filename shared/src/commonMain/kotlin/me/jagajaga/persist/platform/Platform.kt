@@ -23,6 +23,9 @@ interface Platform {
     /** What a window on a desktop adds; null on a phone, which keeps one screen at a time. */
     val desk: Desk?
 
+    /** The font the app is set in; null for the system's. */
+    val font: androidx.compose.ui.text.font.FontFamily? get() = null
+
     /** Enter sends a message, at a real keyboard; on a phone it starts a new line. */
     val enterSends: Boolean
 

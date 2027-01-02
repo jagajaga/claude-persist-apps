@@ -1,5 +1,10 @@
 package me.jagajaga.persist.ui.chat
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.IntrinsicSize
+import me.jagajaga.persist.ui.groupRow
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.rounded.BackHand
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -101,13 +106,21 @@ private val CARD get() = Form.cardCorner
 private const val AGENTS_EVERY_MS = 5_000L
 
 /** What a group is called and coloured, wherever it is named. */
-private enum class GroupLook(val group: BoardGroup, val title: String, val total: String, val color: Color) {
-    Done(BoardGroup.DoneToday, "Done today", "done", Palette.ok),
-    Working(BoardGroup.Working, "Working now", "working", Palette.accent),
-    Waiting(BoardGroup.Waiting, "Waiting", "waiting", Palette.waiting),
-    Stuck(BoardGroup.Stuck, "Stuck", "stuck", Palette.error),
-    Earlier(BoardGroup.Earlier, "Earlier", "", Palette.ok),
+private enum class GroupLook(val group: BoardGroup, val title: String, val total: String) {
+    Done(BoardGroup.DoneToday, "Done today", "done"),
+    Working(BoardGroup.Working, "Working now", "working"),
+    Waiting(BoardGroup.Waiting, "Waiting", "waiting"),
+    Stuck(BoardGroup.Stuck, "Stuck", "stuck"),
+    Earlier(BoardGroup.Earlier, "Earlier", ""),
     ;
+
+    /** Asked for each time it is painted: a colour kept here would be of whichever theme was on first. */
+    val color: Color get() = when (this) {
+        Done, Earlier -> Palette.ok
+        Working -> Palette.accent
+        Waiting -> Palette.waiting
+        Stuck -> Palette.error
+    }
 
     companion object {
         fun of(group: BoardGroup) = entries.first { it.group == group }
@@ -336,8 +349,9 @@ private fun BoardList(
         }
     }
 
-    ReadingColumn(modifier.fillMaxWidth(), listState) { side -> LazyColumn(state = listState, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = side, end = side, top = 10.dp, bottom = 10.dp)) {
-        item(key = "live") { LiveLine(live, activity, board.updatedAt) }
+    ReadingColumn(modifier.fillMaxWidth(), listState) { side -> LazyColumn(state = listState, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = side, end = side, top = if (Form.desktop) 10.dp else 2.dp, bottom = 10.dp)) {
+        // On a phone only when something is wrong with it: that it is live is what one expects.
+        item(key = "live") { if (Form.desktop || live != Live.On) LiveLine(live, activity, board.updatedAt) else Spacer(Modifier.fillMaxWidth()) }
         item(key = "note") {
             NoteCard(board, since, stale = live == Live.On && BoardWords.stale(board, working, now), all = allChanges, onAll = { allChanges = !allChanges })
         }
@@ -358,7 +372,7 @@ private fun BoardList(
         if (board.tasks.isNotEmpty()) {
             item(key = "totals") { Totals(groups.mapValues { it.value.size }, ::jump, Modifier.padding(top = 11.dp)) }
             item(key = "working") {
-                SectionTitle("Working now", workingRows.size, BoardGroup.Working.name in unfolded) { toggle(BoardGroup.Working) }
+                SectionTitle("Working now", workingRows.size, BoardGroup.Working.name in unfolded, activity?.takeIf { live == Live.On && it.working }?.let(TalkWords::running)) { toggle(BoardGroup.Working) }
             }
         }
         items(top.size, key = { top[it].key }) { i -> line(top[i], Modifier.animateItem(), i == 0, i == top.lastIndex) }
@@ -371,6 +385,9 @@ private fun BoardList(
 /** A row of a card whose rows are separate items of the list, so that each can move on its own. */
 @Composable
 private fun CardRow(first: Boolean, last: Boolean, modifier: Modifier, background: Color, content: @Composable () -> Unit) {
+    if (!Form.desktop) {
+        return Column(modifier.fillMaxWidth().groupRow(first, last, inset = 14.dp, color = background)) { content() }
+    }
     fun corners(radius: androidx.compose.ui.unit.Dp) = RoundedCornerShape(
         topStart = if (first) radius else 0.dp,
         topEnd = if (first) radius else 0.dp,
@@ -438,25 +455,27 @@ private fun NoteCard(board: Board, since: BoardSeen?, stale: Boolean, all: Boole
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, Palette.border, RoundedCornerShape(CARD))
-            .background(Palette.surface, RoundedCornerShape(CARD))
-            .padding(horizontal = 13.dp, vertical = 10.dp),
+            .then(if (Form.desktop) Modifier.border(1.dp, Palette.border, RoundedCornerShape(CARD)) else Modifier)
+            .background(if (Form.desktop || Form.oneUi) Palette.surface else Palette.accentSoft, RoundedCornerShape(CARD))
+            .padding(horizontal = if (Form.oneUi) 15.dp else 13.dp, vertical = if (Form.desktop) 10.dp else 9.dp),
     ) {
+        val ink = if (Form.desktop || Form.oneUi) Palette.text else Palette.onAccentSoft
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Main agent’s note", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-            if (stale) Text("May be out of date · ", style = Type.small.copy(color = Palette.warn))
-            Text(moment(board.updatedAt), style = Type.small)
+            val title = if (Form.desktop) Type.body else Type.small.copy(color = if (Form.oneUi) Palette.accent else ink)
+            Text("Main agent’s note", style = title.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            if (stale) Text("May be out of date · ", style = Type.small.copy(color = if (Form.desktop) Palette.warn else ink))
+            Text(moment(board.updatedAt), style = if (Form.desktop || Form.oneUi) Type.small else title.copy(fontWeight = FontWeight.SemiBold))
         }
-        board.note?.let { Text(it, style = Type.body, modifier = Modifier.padding(top = 2.dp)) }
+        board.note?.let { Text(it, style = Type.body.copy(color = ink), modifier = Modifier.padding(top = 2.dp)) }
         val changes = remember(board, since) { since?.let { BoardChanges.since(board, it.n) }.orEmpty() }
         if (since != null && changes.isNotEmpty()) {
-            Spacer(Modifier.padding(top = 9.dp).fillMaxWidth().height(1.dp).background(Palette.hairline))
+            Spacer(Modifier.padding(top = 9.dp).fillMaxWidth().height(1.dp).background(if (Form.desktop) Palette.hairline else ink.copy(alpha = 0.2f)))
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Since ${moment(since.at)}", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                Text("Since ${moment(since.at)}", style = Type.body.copy(color = ink, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                 val more = if (BoardChanges.incomplete(board, since.n)) "+" else ""
-                Text(if (changes.size == 1 && more.isEmpty()) "1 change" else "${changes.size}$more changes", style = Type.small)
+                Text(if (changes.size == 1 && more.isEmpty()) "1 change" else "${changes.size}$more changes", style = if (Form.desktop) Type.small else Type.small.copy(color = ink))
             }
-            for (c in if (all) changes else changes.take(NEWEST)) ChangeLine(c)
+            for (c in if (all) changes else changes.take(NEWEST)) ChangeLine(c, ink)
             if (changes.size > NEWEST) {
                 Text(
                     if (all) "Show fewer" else "Show all",
@@ -471,7 +490,7 @@ private fun NoteCard(board: Board, since: BoardSeen?, stale: Boolean, all: Boole
 private const val NEWEST = 3
 
 @Composable
-private fun ChangeLine(change: BoardChange) {
+private fun ChangeLine(change: BoardChange, ink: Color) {
     val (icon: ImageVector, tint: Color) = when (change.kind) {
         "done" -> Icons.Filled.Check to Palette.ok
         "stuck" -> Icons.Filled.Stop to Palette.error
@@ -488,7 +507,7 @@ private fun ChangeLine(change: BoardChange) {
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(change.title) }
                 append(" " + BoardWords.change(change))
             },
-            style = Type.body,
+            style = Type.body.copy(color = ink),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(vertical = 2.dp),
@@ -503,8 +522,8 @@ private fun BoardButton(text: String, modifier: Modifier = Modifier, onClick: ()
     Box(
         modifier
             .clip(shape)
-            .border(1.dp, Palette.border, shape)
-            .background(Palette.surface, shape)
+            .then(if (Form.desktop) Modifier.border(1.dp, Palette.border, shape) else Modifier)
+            .background(if (Form.desktop) Palette.surface else Palette.raised, shape)
             .hoverFill()
             .clickable(onClick = onClick)
             .heightIn(min = if (Form.desktop) 30.dp else 40.dp)
@@ -526,16 +545,29 @@ private fun DecisionCard(
     onDiscard: (String) -> Unit,
     modifier: Modifier,
 ) {
-    Column(modifier.fillMaxWidth().background(Palette.warnSoft, RoundedCornerShape(CARD)).padding(horizontal = 13.dp, vertical = 10.dp)) {
-        Text("Your call: ${decision.title}", style = Type.body.copy(color = Palette.warnText, fontWeight = FontWeight.SemiBold))
-        decision.detail?.let { Text(it, style = Type.body.copy(color = Palette.warnText), modifier = Modifier.padding(top = 2.dp)) }
+    Column(modifier.fillMaxWidth().background(if (Form.oneUi) Palette.surface else Palette.warnSoft, RoundedCornerShape(CARD)).padding(horizontal = 13.dp, vertical = 10.dp)) {
+        if (Form.desktop) Text("Your call: ${decision.title}", style = Type.body.copy(color = Palette.warnText, fontWeight = FontWeight.SemiBold))
+        else if (Form.oneUi) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            me.jagajaga.persist.ui.ShapeMark(CircleShape, Palette.tones.sand, 34.dp) { Icon(Icons.Rounded.BackHand, contentDescription = "Your call", tint = Palette.tones.sand.on, modifier = Modifier.size(19.dp)) }
+            Column(Modifier.weight(1f).heightIn(min = 34.dp), verticalArrangement = Arrangement.Center) {
+                Text(decision.title, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+                decision.detail?.let { Text(it, style = Type.small) }
+            }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.BackHand, contentDescription = "Your call", tint = Palette.warnText, modifier = Modifier.padding(top = 2.dp).size(17.dp))
+            Text(decision.title, style = Type.body.copy(color = Palette.warnText, fontWeight = FontWeight.SemiBold))
+        }
+        decision.detail?.takeIf { !Form.oneUi }?.let { Text(it, style = Type.body.copy(color = Palette.warnText), modifier = Modifier.padding(top = 2.dp)) }
         Spacer(Modifier.height(9.dp))
         when {
             pending?.failed != null -> {
                 Text("“$answer” was not sent: ${pending.failed}", style = Type.small.copy(color = Palette.error))
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BoardButton("Retry", Modifier.weight(1f)) { onRetry(pending.clientMessageId) }
-                    BoardButton("Discard", Modifier.weight(1f)) { onDiscard(pending.clientMessageId) }
+                    if (!Form.desktop) me.jagajaga.persist.ui.JoinedButtons(listOf("Retry", "Discard")) { if (it == 0) onRetry(pending.clientMessageId) else onDiscard(pending.clientMessageId) }
+                    else {
+                        BoardButton("Retry", Modifier.weight(1f)) { onRetry(pending.clientMessageId) }
+                        BoardButton("Discard", Modifier.weight(1f)) { onDiscard(pending.clientMessageId) }
+                    }
                 }
             }
             answer != null -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -544,20 +576,13 @@ private fun DecisionCard(
                     Icon(Icons.Filled.Check, contentDescription = null, tint = Palette.ok, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(if (sending) "Sending: $answer" else "Sent: $answer", style = Type.body.copy(color = Palette.warnText))
+                Text(if (sending) "Sending: $answer" else "Sent: $answer", style = Type.body.copy(color = if (Form.oneUi) Palette.text else Palette.warnText))
             }
             // A wide window has room for them all, each as wide as its words.
             Form.desktop -> androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (option in decision.options) BoardButton(option) { onAnswer(option) }
             }
-            // Side by side when both fit on one line; otherwise one under another.
-            decision.options.size == 2 && decision.options.all { it.length <= 14 } ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (option in decision.options) BoardButton(option, Modifier.weight(1f)) { onAnswer(option) }
-                }
-            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (option in decision.options) BoardButton(option, Modifier.fillMaxWidth()) { onAnswer(option) }
-            }
+            else -> me.jagajaga.persist.ui.JoinedButtons(decision.options) { onAnswer(decision.options[it]) }
         }
     }
 }
@@ -566,12 +591,25 @@ private fun DecisionCard(
 @Composable
 private fun Totals(counts: Map<BoardGroup, Int>, onJump: (BoardGroup) -> Unit, modifier: Modifier) {
     val looks = listOf(GroupLook.Done, GroupLook.Working, GroupLook.Waiting, GroupLook.Stuck)
+    if (Form.oneUi) {
+        Row(modifier.fillMaxWidth().clip(Form.card).background(Palette.surface).padding(horizontal = 6.dp).height(IntrinsicSize.Min)) {
+            looks.forEachIndexed { i, look ->
+                val n = counts[look.group] ?: 0
+                if (i > 0) Spacer(Modifier.padding(vertical = 12.dp).width(1.dp).fillMaxHeight().background(Palette.hairline))
+                Column(Modifier.weight(1f).clickable(enabled = n > 0) { onJump(look.group) }.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$n", style = Type.title.copy(color = if (n == 0 || look == GroupLook.Waiting) Palette.text else look.color, fontSize = 18.sp, fontWeight = FontWeight.Bold))
+                    Text(look.total.replaceFirstChar { it.uppercase() }, style = Type.small.copy(fontSize = 12.sp, lineHeight = 15.sp), maxLines = 1)
+                }
+            }
+        }
+        return
+    }
     Column(modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
         if (looks.any { (counts[it.group] ?: 0) > 0 }) {
-            Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(if (Form.desktop) Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)) else Modifier.fillMaxWidth().height(6.dp), horizontalArrangement = Arrangement.spacedBy(if (Form.desktop) 2.dp else 3.dp)) {
                 for (look in looks) {
                     val n = counts[look.group] ?: 0
-                    if (n > 0) Box(Modifier.weight(n.toFloat()).height(8.dp).background(look.color))
+                    if (n > 0) Box(Modifier.weight(n.toFloat()).fillMaxHeight().background(look.color, RoundedCornerShape(if (Form.desktop) 0.dp else 3.dp)))
                 }
             }
         }
@@ -579,9 +617,16 @@ private fun Totals(counts: Map<BoardGroup, Int>, onJump: (BoardGroup) -> Unit, m
             for (look in looks) {
                 val n = counts[look.group] ?: 0
                 Row(
-                    Modifier.clickable(enabled = n > 0) { onJump(look.group) }.heightIn(min = 36.dp),
+                    Modifier.clickable(enabled = n > 0) { onJump(look.group) }.heightIn(min = if (Form.desktop) 36.dp else 30.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (!Form.desktop) {
+                        // The number carries the colour; waiting's grey is for a dot, too pale to read.
+                        val ink = if (n == 0 || look == GroupLook.Waiting) Palette.text else look.color
+                        Text("$n", style = Type.small.copy(color = ink, fontWeight = FontWeight.Bold))
+                        Text(" ${look.total}", style = Type.small, maxLines = 1)
+                        return@Row
+                    }
                     Box(Modifier.size(9.dp).background(look.color, RoundedCornerShape(2.dp)))
                     Spacer(Modifier.width(5.dp))
                     Text("$n ${look.total}", style = Type.small, maxLines = 1)
@@ -592,15 +637,16 @@ private fun Totals(counts: Map<BoardGroup, Int>, onJump: (BoardGroup) -> Unit, m
 }
 
 @Composable
-private fun SectionTitle(title: String, count: Int, open: Boolean, onToggle: () -> Unit) {
+private fun SectionTitle(title: String, count: Int, open: Boolean, running: String?, onToggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = 38.dp).padding(horizontal = 2.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).heightIn(min = if (Form.desktop) 38.dp else 34.dp).padding(start = if (Form.oneUi) 14.dp else 2.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+        Text(title, style = (if (Form.oneUi) Type.small else Type.body).copy(color = if (Form.desktop) Palette.text else Palette.muted, fontWeight = FontWeight.SemiBold))
         Spacer(Modifier.width(7.dp))
         Text("$count", style = Type.body.copy(color = Palette.muted))
-        Spacer(Modifier.weight(1f))
+        if (Form.desktop || running == null) Spacer(Modifier.weight(1f))
+        else Text(running, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp))
         Chevron(open)
     }
 }
@@ -643,11 +689,12 @@ private fun TaskRow(placed: PlacedTask, view: TaskView, open: Boolean, counted: 
             .background(if (justDone) Palette.okSoft else Color.Transparent)
             .clickable(onClick = onTap)
             .heightIn(min = 50.dp)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
+            .padding(start = if (Form.desktop) 13.dp else 10.dp, end = 13.dp, top = if (Form.desktop) 8.dp else 7.dp, bottom = if (Form.desktop) 8.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Blue is something running, never only a status that says so.
-        when {
+        if (!Form.desktop) TaskMark(task, busy = !task.done && (view.busy || (placed.group == BoardGroup.Working && !view.idle)))
+        else when {
             task.done -> Dot(Palette.ok)
             view.busy || (placed.group == BoardGroup.Working && !view.idle) -> Dot(Palette.accent)
             task.status == "stuck" -> Dot(Palette.error)
@@ -685,6 +732,21 @@ private fun TaskRow(placed: PlacedTask, view: TaskView, open: Boolean, counted: 
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** A task's own shape and hue, the same every time it is shown, with a dot for how it stands. */
+@Composable
+private fun TaskMark(task: BoardTask, busy: Boolean) = Box {
+    val pick = Math.floorMod(task.id.hashCode(), 16)
+    val tone = Palette.tones.all[pick % 4]
+    me.jagajaga.persist.ui.ShapeMark(me.jagajaga.persist.ui.Scallop.all[pick / 4], tone, 34.dp) {
+        // Sized in dp, as it has to stay inside its shape whatever the text size.
+        val size = with(LocalDensity.current) { 15.dp.toSp() }
+        Text(task.title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•", style = Type.title.copy(color = tone.on, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold))
+    }
+    if (busy || task.done || task.status == "stuck") Box(Modifier.align(Alignment.BottomEnd).background(Palette.surface, CircleShape).padding(1.5.dp)) {
+        if (busy) StatusDot(working = true) else Dot(if (task.done) Palette.ok else Palette.error)
     }
 }
 
@@ -768,7 +830,7 @@ private fun TaskDetail(
 ) {
     val task = placed.task
     // Below a row that is green because it has just finished, the text needs air.
-    val top = if (task.done && placed.group < BoardGroup.DoneToday) 9.dp else 0.dp
+    val top = if (task.done && placed.group < BoardGroup.DoneToday) 9.dp else if (Form.desktop) 0.dp else 4.dp
     // Every name in one column, as wide as this task's longest.
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -776,7 +838,7 @@ private fun TaskDetail(
         val widest = task.stages.maxOfOrNull { measurer.measure(it, Type.body.copy(fontWeight = FontWeight.SemiBold), density = density).size.width } ?: 0
         with(density) { widest.toDp() } + 1.dp
     }
-    Column(Modifier.fillMaxWidth().padding(start = 33.dp, end = 13.dp, top = top, bottom = 13.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = if (Form.desktop) 33.dp else 16.dp, end = 13.dp, top = top, bottom = 13.dp)) {
         task.about?.let { Text(it, style = Type.body, modifier = Modifier.padding(bottom = 9.dp)) }
         task.stages.forEachIndexed { i, stage -> StageLine(task, view, i, stage, names) }
         Text("Working on this now", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp, bottom = 5.dp))

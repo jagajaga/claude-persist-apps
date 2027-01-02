@@ -58,8 +58,8 @@ class ThemeGuardTest {
         fun windowColour(file: String, item: String): String =
             Regex("""name="android:$item">#([0-9A-Fa-f]{8})<""").find(me.jagajaga.persist.SourceTree.android(file).readText())!!.groupValues[1].uppercase()
         fun argb(c: androidx.compose.ui.graphics.Color) = "%08X".format(c.toArgb())
-        assertEquals(argb(Schemes.Light.page), windowColour("res/values/themes.xml", "statusBarColor"))
-        assertEquals(argb(Schemes.VsDark.page), windowColour("res/values-night-v31/themes.xml", "statusBarColor"))
-        assertEquals(argb(Schemes.VsDark.page), windowColour("res/values-night-v31/themes.xml", "windowSplashScreenBackground"))
+        assertEquals(argb(Schemes.PhoneLight.page), windowColour("res/values/themes.xml", "statusBarColor"))
+        assertEquals(argb(Schemes.PhoneDark.page), windowColour("res/values-night-v31/themes.xml", "statusBarColor"))
+        assertEquals(argb(Schemes.PhoneDark.page), windowColour("res/values-night-v31/themes.xml", "windowSplashScreenBackground"))
     }
 }

@@ -1,5 +1,6 @@
 package me.jagajaga.persist.ui.chat
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,7 +57,7 @@ fun ChatMoment(store: Store, sessionId: String, moment: Moment, onLatest: () -> 
     }
     Column(modifier) {
         Row(
-            Modifier.fillMaxWidth().background(Palette.accentSoft).padding(start = 14.dp),
+            (if (me.jagajaga.persist.ui.Form.desktop) Modifier.fillMaxWidth() else Modifier.padding(horizontal = me.jagajaga.persist.ui.PHONE_EDGE).fillMaxWidth().clip(me.jagajaga.persist.ui.Form.card)).background(Palette.accentSoft).padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Chat at ${moment(moment.at)}", style = Type.small.copy(color = Palette.text), modifier = Modifier.weight(1f))
@@ -76,9 +76,9 @@ fun ChatMoment(store: Store, sessionId: String, moment: Moment, onLatest: () -> 
                 state = list,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = if (me.jagajaga.persist.ui.Form.desktop) Arrangement.spacedBy(10.dp) else threadGap(),
             ) {
-                items(shown, key = { it.key }) { item -> ThreadItemView(item, onPermission = { _, _ -> }, onAnswers = { _, _ -> }) }
+                threadItems(shown) { item, joined -> ThreadItemView(item, joined, onPermission = { _, _ -> }, onAnswers = { _, _ -> }) }
             }
         }
     }

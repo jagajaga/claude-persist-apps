@@ -39,7 +39,7 @@ import java.util.Locale
 
 /** The server's CPU, memory, swap, load and disk, refreshed every two seconds while open. */
 @Composable
-fun StatsScreen(store: Store) {
+fun StatsScreen(store: Store, onAccounts: () -> Unit = {}, title: @Composable () -> Unit = {}) {
     var stats by remember { mutableStateOf<ServerStats?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -55,8 +55,34 @@ fun StatsScreen(store: Store) {
     }
     val scroll = rememberScrollState()
     val desk = me.jagajaga.persist.platform.LocalContainer.current.platform.desk
+    if (!Form.desktop) {
+        Column(Modifier.fillMaxSize().background(Palette.page)) {
+            if (!Form.oneUi) title()
+            Column(
+                Modifier.fillMaxSize().verticalScroll(scroll).padding(start = PHONE_EDGE, end = PHONE_EDGE, bottom = NAV_ROOM),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // One UI's title is large, and goes up with the rest.
+                if (Form.oneUi) Column { title() }
+                val s = stats
+                if (s == null) Text(error ?: "Loading…", style = Type.small, modifier = Modifier.padding(start = 4.dp))
+                else {
+                    error?.let { Text("Last update failed: $it", style = Type.tiny.copy(color = Palette.warn), modifier = Modifier.padding(start = 4.dp)) }
+                    ServerTiles(s)
+                }
+                ServerAccounts(store, onAccounts)
+                // Before the rest: on a machine in trouble it is what one came for.
+                ProcessesSection(store)
+                if (s != null) {
+                    val sessions by store.sessions.collectAsState()
+                    ServerRest(s, uptime(s.uptimeSeconds), remember(sessions) { sessions.associate { it.id to it.title } })
+                }
+            }
+        }
+        return
+    }
     Box(Modifier.fillMaxSize().background(Palette.page)) { Box(Modifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) { Column(
-        if (Form.desktop) Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = Form.edge, vertical = 16.dp) else Modifier.fillMaxWidth().padding(12.dp),
+        Modifier.widthIn(max = 960.dp).fillMaxWidth().padding(horizontal = Form.edge, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // The process list comes regardless: on an overloaded host the stats
@@ -98,20 +124,10 @@ private fun Gauges(s: ServerStats, error: String?, titles: Map<String, String> =
     val tokens: @Composable () -> Unit = { s.tokens?.let { TokensCard(it, titles) } }
     val up: @Composable () -> Unit = {
         Card {
-            if (Form.desktop) {
-                Text("Uptime", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
-                Text(uptime(s.uptimeSeconds), style = Type.title.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium))
-            } else {
-                Text("Uptime ${uptime(s.uptimeSeconds)}", style = Type.body)
-            }
+            Text("Uptime", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+            Text(uptime(s.uptimeSeconds), style = Type.title.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium))
             s.processes?.let { Text("$it processes", style = Type.small) }
         }
-    }
-    if (!Form.desktop) {
-        for (one in all) one()
-        tokens()
-        up()
-        return
     }
     BoxWithConstraints {
         val across = if (maxWidth >= 560.dp) 2 else 1

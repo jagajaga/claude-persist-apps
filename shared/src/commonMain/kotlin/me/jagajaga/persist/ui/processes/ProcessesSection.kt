@@ -11,6 +11,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import me.jagajaga.persist.ui.Form
+import me.jagajaga.persist.ui.Group
+import me.jagajaga.persist.ui.GroupTitle
+import me.jagajaga.persist.ui.JoinedButtons
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,7 +101,16 @@ fun ProcessesSection(store: Store) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val ages: (ProcessSnapshot?) -> String? = { snap ->
+        val seconds = if (lastOkAt > 0) (now - lastOkAt) / 1000 else 0
+        when {
+            snap == null -> error?.let { "Could not list processes: $it" } ?: "Loading…"
+            seconds > 2 * POLL_MS / 1000 -> "As of ${seconds}s ago${error?.let { " — $it" } ?: ""}"
+            else -> null
+        }
+    }
+    if (!Form.desktop) PhoneProcesses(snapshot, ages(snapshot), message, sort, { sort = it }, showAll, { showAll = it }, busy, { confirmReap = true }) { selected = it }
+    else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Processes", style = Type.title.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
             Chip("CPU", sort == ProcessSort.Cpu) { sort = ProcessSort.Cpu }
@@ -187,6 +208,85 @@ fun ProcessesSection(store: Store) {
             },
             dismissButton = { TextButton(onClick = { confirmReap = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** The phone's list: one line each, the cross asks before it stops anything. */
+@Composable
+private fun PhoneProcesses(
+    snap: ProcessSnapshot?, state: String?, message: String?, sort: ProcessSort, onSort: (ProcessSort) -> Unit,
+    showAll: Boolean, onShowAll: (Boolean) -> Unit, busy: Boolean, onReap: () -> Unit, onOpen: (ProcInfo) -> Unit,
+) {
+    Column {
+        GroupTitle("Busiest processes") {
+            // What the list is ordered by; a tap orders it by the other.
+            Text(
+                if (sort == ProcessSort.Cpu) "by CPU ⇅" else "by memory ⇅",
+                style = Type.small.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.clip(Form.pill).clickable { onSort(if (sort == ProcessSort.Cpu) ProcessSort.Memory else ProcessSort.Cpu) }.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        state?.let { Text(it, style = Type.small.copy(color = if (snap == null) Palette.muted else Palette.warn), modifier = Modifier.padding(start = 3.dp, bottom = 6.dp)) }
+        message?.let { Text(it, style = Type.small.copy(color = Palette.text), modifier = Modifier.padding(start = 3.dp, bottom = 6.dp)) }
+        if (snap == null) return@Column
+        if (snap.orphans.count > 0) {
+            Column(
+                Modifier.padding(bottom = 8.dp).fillMaxWidth().background(Palette.warnSoft, Form.card).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "${snap.orphans.count} orphaned process${if (snap.orphans.count == 1) "" else "es"} holding ${bytes(snap.orphans.rssBytes)}",
+                    style = Type.body.copy(color = Palette.warnText, fontWeight = FontWeight.SemiBold),
+                )
+                Text("Their working directory was deleted — usually dev servers from a removed worktree.", style = Type.small.copy(color = Palette.warnText))
+                JoinedButtons(listOf("Kill orphans"), enabled = !busy) { onReap() }
+            }
+        }
+        val rows = ProcessList.sorted(snap.processes, sort)
+        val shown = if (showAll) rows else rows.take(PHONE_SHOWN)
+        val lines = shown.map<ProcInfo, @Composable () -> Unit> { p -> { PhoneProcessRow(p) { onOpen(p) } } }
+        Group(
+            if (rows.size <= PHONE_SHOWN) lines
+            else lines + {
+                Box(Modifier.fillMaxWidth().clickable { onShowAll(!showAll) }.heightIn(min = 42.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(if (showAll) "Show fewer" else "Show all ${rows.size}", style = Type.body.copy(color = Palette.accent, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold))
+                }
+            },
+        )
+    }
+}
+
+private const val PHONE_SHOWN = 8
+
+@Composable
+private fun PhoneProcessRow(p: ProcInfo, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 42.dp).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(ProcessList.name(p), style = Type.body.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (p.orphaned) Badge("orphan", Palette.warn)
+            if (!p.isProtected && p.role == "claude-session") Badge("chat", Palette.accent)
+        }
+        Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                pushStyle(androidx.compose.ui.text.SpanStyle(color = cpuColor(p.cpuPercent).let { if (it == Palette.text) Palette.muted else it }))
+                append(p.cpuPercent?.let { String.format(Locale.ROOT, "%.0f%%", it) } ?: "…")
+                pop()
+                append(" · ${bytes(p.rssBytes + p.swapBytes)}")
+            },
+            style = Type.small, maxLines = 1,
+        )
+        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            // What keeps the server itself up can't be stopped from here.
+            Icon(
+                if (p.isProtected) Icons.Rounded.Lock else Icons.Rounded.Close,
+                contentDescription = if (p.isProtected) "Protected" else "Stop ${ProcessList.name(p)}",
+                tint = if (p.isProtected) Palette.faint else Palette.muted,
+                modifier = Modifier.size(if (p.isProtected) 15.dp else 18.dp),
+            )
+        }
     }
 }
 
