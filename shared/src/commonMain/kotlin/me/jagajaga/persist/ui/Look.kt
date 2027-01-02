@@ -24,7 +24,14 @@ import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.MotionDurationScale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -227,11 +234,13 @@ fun Section(deskGap: Dp = 6.dp, content: @Composable ColumnScope.() -> Unit) {
 
 /**
  * Work under way: a wave as far as [progress] goes and a straight track after
- * it, or a wave all along when nothing says how far. It stands still: a
- * smooth animation here would redraw the screen for as long as anything works.
+ * it, or a wave all along when nothing says how far. [moving], it flows; in
+ * a list, where many work at once, it stands still, to save the battery.
  */
 @Composable
-fun WaveLine(progress: Float?, modifier: Modifier = Modifier) {
+fun WaveLine(progress: Float?, modifier: Modifier = Modifier, moving: Boolean = false) {
+    val phase = remember { mutableFloatStateOf(0f) }
+    if (moving) LaunchedEffect(Unit) { flow { phase.floatValue = it } }
     val color = Palette.accent
     val track = Palette.track
     Canvas(modifier.height(12.dp)) {
@@ -241,16 +250,38 @@ fun WaveLine(progress: Float?, modifier: Modifier = Modifier) {
         val end = if (progress == null) to else from + (to - from) * progress.coerceIn(0.12f, 1f)
         val middle = size.height / 2
         val wave = Path()
+        // The phase is read while drawing, not composing: a step redraws the line, nothing else.
+        val step = 1.5.dp.toPx()
         var x = from
         while (x <= end) {
-            val y = middle + 2.6.dp.toPx() * sin((x - from) / 4.2.dp.toPx())
+            val y = middle + 2.6.dp.toPx() * sin((x - from) / 4.2.dp.toPx() - phase.floatValue)
             if (x == from) wave.moveTo(x, y) else wave.lineTo(x, y)
-            x += 1f
+            x += step
         }
         val line = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
         drawPath(wave, color, style = line)
         val rest = end + 8.dp.toPx()
         if (rest < to) drawLine(track, Offset(rest, middle), Offset(to, middle), stroke, StrokeCap.Round)
+    }
+}
+
+/** One wave passes in this long. */
+private const val FLOW_MS = 1_600L
+
+/**
+ * Gives [step] the wave's phase, some 30 times a second however fast the
+ * screen is: it moves half a dp a step, and twice as many cost twice the work. Still while the phone has its animations turned off.
+ */
+private suspend fun flow(step: (Float) -> Unit) {
+    val motion = currentCoroutineContext()[MotionDurationScale]
+    while (true) {
+        if (motion?.scaleFactor == 0f) {
+            step(0f)
+            delay(1_000)
+            continue
+        }
+        withInfiniteAnimationFrameMillis { step(((it % FLOW_MS) * 2 * PI / FLOW_MS).toFloat()) }
+        delay(25)
     }
 }
 

@@ -78,6 +78,10 @@ import me.jagajaga.persist.data.BoardAgent
 import me.jagajaga.persist.data.BoardChange
 import me.jagajaga.persist.data.BoardChanges
 import me.jagajaga.persist.data.BoardDecision
+import me.jagajaga.persist.ui.enterSends
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import me.jagajaga.persist.data.BoardGroup
 import me.jagajaga.persist.data.BoardPlacement
 import me.jagajaga.persist.data.BoardSeen
@@ -545,6 +549,10 @@ private fun DecisionCard(
     onDiscard: (String) -> Unit,
     modifier: Modifier,
 ) {
+    // Kept while it scrolls out of sight, and for this very question only.
+    var writing by rememberSaveable(decision.id, decision.askedAt) { mutableStateOf(false) }
+    var own by rememberSaveable(decision.id, decision.askedAt, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val focus = remember { FocusRequester() }
     Column(modifier.fillMaxWidth().background(if (Form.oneUi) Palette.surface else Palette.warnSoft, RoundedCornerShape(CARD)).padding(horizontal = 13.dp, vertical = 10.dp)) {
         if (Form.desktop) Text("Your call: ${decision.title}", style = Type.body.copy(color = Palette.warnText, fontWeight = FontWeight.SemiBold))
         else if (Form.oneUi) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -576,13 +584,39 @@ private fun DecisionCard(
                     Icon(Icons.Filled.Check, contentDescription = null, tint = Palette.ok, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(if (sending) "Sending: $answer" else "Sent: $answer", style = Type.body.copy(color = if (Form.oneUi) Palette.text else Palette.warnText))
+                Text(if (sending) "Sending: $answer" else if (answer == BoardWords.SKIPPED) answer else "Sent: $answer", style = Type.body.copy(color = if (Form.oneUi) Palette.text else Palette.warnText))
+            }
+            writing -> {
+                val send = { if (own.text.isNotBlank()) onAnswer(own.text.trim()) }
+                val ink = if (Form.oneUi) Palette.text else Palette.warnText
+                androidx.compose.material3.OutlinedTextField(
+                    value = own,
+                    onValueChange = { own = it },
+                    placeholder = { Text("Your answer", style = Type.body.copy(color = ink.copy(alpha = 0.7f))) },
+                    textStyle = Type.body.copy(color = ink),
+                    shape = RoundedCornerShape(if (Form.desktop) 6.dp else 16.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedBorderColor = ink, unfocusedBorderColor = ink.copy(alpha = 0.5f), cursorColor = ink),
+                    maxLines = 6,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).enterSends(own, { own = it }, send),
+                )
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                Spacer(Modifier.height(8.dp))
+                if (Form.desktop) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BoardButton("Send", onClick = send)
+                    BoardButton("Cancel") { writing = false }
+                } else me.jagajaga.persist.ui.JoinedButtons(listOf("Cancel", "Send"), ready = { it == 0 || own.text.isNotBlank() }) { if (it == 0) writing = false else send() }
             }
             // A wide window has room for them all, each as wide as its words.
             Form.desktop -> androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (option in decision.options) BoardButton(option) { onAnswer(option) }
+                BoardButton("Own answer…") { writing = true }
+                BoardButton("Skip") { onAnswer(BoardWords.SKIPPED) }
             }
-            else -> me.jagajaga.persist.ui.JoinedButtons(decision.options) { onAnswer(decision.options[it]) }
+            else -> {
+                me.jagajaga.persist.ui.JoinedButtons(decision.options) { onAnswer(decision.options[it]) }
+                Spacer(Modifier.height(2.dp))
+                me.jagajaga.persist.ui.JoinedButtons(listOf("Own answer…", "Skip"), quiet = true) { if (it == 0) writing = true else onAnswer(BoardWords.SKIPPED) }
+            }
         }
     }
 }

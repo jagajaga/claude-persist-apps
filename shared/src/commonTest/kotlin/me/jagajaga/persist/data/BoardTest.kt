@@ -232,4 +232,21 @@ class BoardTest {
         assertEquals(TaskView.Counted.Commands, of(0, 1))
         assertEquals(TaskView.Counted.Both, of(1, 1))
     }
+
+    @Test
+    fun `the step is the main agent's own task, else the first one worked on`() {
+        val tasks = listOf(BoardTask("w", "Waits"), BoardTask("a", "A", status = "working", line = "Testing"), BoardTask("b", "B", status = "working"), BoardTask("d", "D", status = "done"))
+        assertEquals("Testing", BoardWords.step(Board(tasks = tasks)))
+        assertEquals("with no line, its title", "B", BoardWords.step(Board(tasks = tasks, now = "b")))
+        assertEquals("one that is done is not it", "Testing", BoardWords.step(Board(tasks = tasks, now = "d")))
+        assertEquals(null, BoardWords.step(Board(tasks = tasks.take(1))))
+        assertEquals(null, BoardWords.step(null))
+    }
+
+    @Test
+    fun `a skipped question says it is no approval, any other answer is just itself`() {
+        val q = BoardDecision("q", "Buy it?", options = listOf("Yes", "No"))
+        assertEquals("Buy it?\nOnly if it is cheap", BoardWords.answer(q, "Only if it is cheap"))
+        assertEquals("Buy it?\nSkipped. ${BoardWords.SKIPPED_MEANS}", BoardWords.answer(q, BoardWords.SKIPPED))
+    }
 }

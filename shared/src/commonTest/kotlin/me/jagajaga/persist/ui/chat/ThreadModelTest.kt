@@ -227,6 +227,35 @@ class ThreadModelTest {
     }
 
     @Test
+    fun `the tool in use is the main agent's own, and none once it answered`() {
+        val start = listOf(
+            obj("""{"seq":1,"event":{"type":"user_message","text":"go"}}"""),
+            obj("""{"seq":2,"event":{"type":"tool_use","toolUseId":"a","toolName":"Read","input":{}}}"""),
+            obj("""{"seq":3,"event":{"type":"tool_use","toolUseId":"b","toolName":"Bash","input":{}}}"""),
+            obj("""{"seq":4,"event":{"type":"tool_use","toolUseId":"c","toolName":"Edit","agent":"x","input":{}}}"""),
+        )
+        fun done(id: String) = obj("""{"seq":9,"event":{"type":"tool_result","toolUseId":"$id"}}""")
+        assertEquals("Bash", ThreadModel.toolNow(start))
+        assertEquals("Read", ThreadModel.toolNow(start + done("b")))
+        assertNull(ThreadModel.toolNow(start + done("a") + done("b")))
+        assertNull(ThreadModel.toolNow(start + obj("""{"seq":9,"event":{"type":"assistant_text","text":"Now"}}""")))
+        assertNull("one from a turn before", ThreadModel.toolNow(start + obj("""{"seq":9,"event":{"type":"user_message","text":"again"}}""")))
+    }
+
+    @Test
+    fun `it waits for you until every request of this turn is settled`() {
+        val asked = listOf(
+            obj("""{"seq":1,"event":{"type":"permission_request","requestId":"p","toolName":"Bash"}}"""),
+            obj("""{"seq":2,"event":{"type":"question_request","requestId":"q","questions":[]}}"""),
+        )
+        fun settled(id: String) = obj("""{"seq":9,"event":{"type":"permission_resolved","requestId":"$id"}}""")
+        assertTrue(ThreadModel.asksYou(asked))
+        assertTrue(ThreadModel.asksYou(asked + settled("q")))
+        assertFalse(ThreadModel.asksYou(asked + settled("q") + settled("p")))
+        assertFalse(ThreadModel.asksYou(asked + obj("""{"seq":9,"event":{"type":"result"}}""")))
+    }
+
+    @Test
     fun `the gallery is every picture and video in the chat, in order, once`() {
         val events = listOf(
             obj("""{"seq":1,"event":{"type":"user_message","text":"look","attachments":[{"kind":"image","label":"a.png","path":"/up/a.png"}]}}"""),

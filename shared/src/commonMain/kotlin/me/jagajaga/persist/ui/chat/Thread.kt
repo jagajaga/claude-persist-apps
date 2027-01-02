@@ -159,6 +159,35 @@ object ThreadModel {
         events.lastOrNull { (it["event"] as? JsonObject)?.str("type") == "user_message" }
             ?.let { (it["ts"] as? JsonPrimitive)?.longOrNull }
 
+    /** The tool the main agent is using right now; null while it thinks or writes. */
+    fun toolNow(events: List<JsonObject>): String? {
+        val finished = HashSet<String?>()
+        for (stored in events.asReversed()) {
+            val event = stored["event"] as? JsonObject ?: continue
+            if (event.str("agent") != null) continue
+            when (event.str("type")) {
+                "tool_result" -> finished += event.str("toolUseId")
+                "tool_use" -> if (event.str("toolUseId") !in finished) return event.str("toolName")
+                "user_message", "assistant_text", "result" -> return null
+            }
+        }
+        return null
+    }
+
+    /** Whether a permission or a question of this turn still waits for you. */
+    fun asksYou(events: List<JsonObject>): Boolean {
+        val settled = HashSet<String?>()
+        for (stored in events.asReversed()) {
+            val event = stored["event"] as? JsonObject ?: continue
+            when (event.str("type")) {
+                "permission_resolved" -> settled += event.str("requestId")
+                "permission_request", "question_request" -> if (event.str("requestId") !in settled) return true
+                "user_message", "result" -> return false
+            }
+        }
+        return false
+    }
+
     /** Permissions and questions still waiting on you, oldest first, with their place in the list. */
     fun waiting(items: List<ThreadItem>): List<Pair<Int, ThreadItem>> =
         items.withIndex().filter { (_, item) ->

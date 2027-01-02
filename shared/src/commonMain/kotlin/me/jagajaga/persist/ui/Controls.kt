@@ -304,14 +304,16 @@ internal fun joinedInk(on: Boolean) = if (Form.oneUi) (if (on) Palette.text else
  * Answers to a question, joined into one row on its sand card. All alike, as
  * none of them is the app's to recommend; more than fit one line stand below
  * each other.
+ * [quiet] ones, for a way out rather than an answer, have no fill.
  */
 @Composable
-fun JoinedButtons(labels: List<String>, modifier: Modifier = Modifier, enabled: Boolean = true, onPick: (Int) -> Unit) {
+fun JoinedButtons(labels: List<String>, modifier: Modifier = Modifier, enabled: Boolean = true, quiet: Boolean = false, ready: (Int) -> Boolean = { true }, onPick: (Int) -> Unit) {
     val stacked = labels.size > 3 || labels.any { it.length > 44 / labels.size }
     val one: @Composable (Int, Modifier, Shape) -> Unit = { i, size, shape ->
+        val on = enabled && ready(i)
         Box(
-            size.heightIn(min = 40.dp).alpha(if (enabled) 1f else 0.5f).clip(if (Form.oneUi) RoundedCornerShape(20.dp) else shape).background(if (Form.oneUi) Palette.raised else Palette.tones.sand.deep)
-                .clickable(enabled = enabled, role = Role.Button) { onPick(i) }.padding(horizontal = 14.dp, vertical = 8.dp),
+            size.heightIn(min = 40.dp).alpha(if (on) 1f else 0.5f).clip(if (Form.oneUi) RoundedCornerShape(20.dp) else shape).background(if (quiet) Color.Transparent else if (Form.oneUi) Palette.raised else Palette.tones.sand.deep)
+                .clickable(enabled = on, role = Role.Button) { onPick(i) }.padding(horizontal = 14.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) { Text(labels[i], style = Type.small.copy(color = if (Form.oneUi) Palette.text else Palette.tones.sand.on, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     }
